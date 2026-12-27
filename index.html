@@ -7,17 +7,26 @@
   <title>Опасность в Климово — Яндекс.Карты</title>
   <link rel="manifest" href="manifest.json">
   <script src="config.js" onerror="void 0"></script>
+  <script>
+    try {
+      const savedScale = localStorage.getItem('klimovo_font_scale');
+      if (savedScale) document.documentElement.style.setProperty('--ui-scale', savedScale);
+    } catch (e) {}
+  </script>
   <style>
     :root {
       --bg: #0f1115; --card: #181b22; --card2: #1f232c; --line: #2a2f3a;
       --text: #e8eaf0; --muted: #8b92a3;
       --high: #ff4d4f; --medium: #ffa726; --low: #43c463; --blue: #4da3ff;
-      --radius: 14px;
+      --gold: #ffd54a; --radius: 14px;
+      --ui-scale: 1;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; }
+    html { font-size: calc(16px * var(--ui-scale)); }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.875rem;
       background: var(--bg); color: var(--text);
       display: flex; flex-direction: column; overflow: hidden;
     }
@@ -26,30 +35,35 @@
     header {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 10px 12px; background: var(--card); border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .brand-icon {
       width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
-      display: grid; place-items: center; font-size: 16px;
+      display: grid; place-items: center; font-size: 1rem;
       background: linear-gradient(135deg, #ff4d4f, #b71c1c);
     }
-    .brand-title { font-weight: 700; font-size: 15px; line-height: 1.1; white-space: nowrap; }
-    .brand-sub { font-size: 11px; color: var(--muted); }
-    .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .brand-title { font-weight: 700; font-size: 0.9375rem; line-height: 1.1; white-space: nowrap; }
+    .brand-sub { font-size: 0.6875rem; color: var(--muted); }
+    .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
     .btn {
-      display: inline-flex; align-items: center; gap: 5px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       background: var(--card2); color: var(--text); border: 1px solid var(--line);
-      padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      padding: 7px 10px; border-radius: 10px; font-size: 0.75rem; font-weight: 600;
       cursor: pointer; white-space: nowrap;
+      min-height: calc(36px * var(--ui-scale)); min-width: calc(36px * var(--ui-scale));
     }
     .btn:active { transform: scale(.97); }
     .btn.off { color: var(--muted); }
     .btn.active { border-color: var(--blue); color: var(--blue); background: rgba(77,163,255,.12); }
+    .btn.gold { border-color: rgba(255,213,74,.45); color: var(--gold); }
     .btn-primary { background: var(--blue); color: #08121f; border-color: transparent; }
     .btn-danger { background: rgba(255,77,79,.15); color: var(--high); border-color: rgba(255,77,79,.35); }
-    @media (max-width: 460px) {
+    .font-btn { font-weight: 800; letter-spacing: .2px; }
+    @media (max-width: 560px) {
       .btn .lbl { display: none; }
-      .btn { padding: 8px 9px; font-size: 14px; }
+      .btn { padding: 8px 9px; font-size: 0.875rem; }
+      .brand-sub { display: none; }
     }
 
     /* ---------- Статус и гео-полоса ---------- */
@@ -57,7 +71,7 @@
     .status {
       display: flex; align-items: center; justify-content: center; gap: 9px;
       padding: 9px 12px; border-radius: var(--radius);
-      font-weight: 700; font-size: 13px; letter-spacing: .3px;
+      font-weight: 700; font-size: 0.8125rem; letter-spacing: .3px; text-align: center;
       background: rgba(255,77,79,.12); color: var(--high); border: 1px solid rgba(255,77,79,.35);
     }
     .status.medium { background: rgba(255,167,38,.12); color: var(--medium); border-color: rgba(255,167,38,.35); }
@@ -71,14 +85,15 @@
     @keyframes ping { 0% { transform: scale(.5); opacity: .9; } 100% { transform: scale(1.6); opacity: 0; } }
 
     .geo-bar {
-      display: none; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 8px 12px; border-radius: 11px; font-size: 12px; font-weight: 600;
+      display: none; flex-direction: column; align-items: stretch; gap: 4px;
+      padding: 8px 12px; border-radius: 11px; font-size: 0.75rem; font-weight: 600;
       background: var(--card); border: 1px solid var(--line); color: var(--text);
     }
     .geo-bar.show { display: flex; }
     .geo-bar.in-zone { background: rgba(255,77,79,.18); border-color: var(--high); color: #ffd4d4; }
     .geo-bar.near { background: rgba(255,167,38,.16); border-color: var(--medium); color: #ffe4bc; }
     .geo-bar.ok { background: rgba(67,196,99,.12); border-color: rgba(67,196,99,.35); color: #c7f3d1; }
+    .geo-line { line-height: 1.35; }
 
     /* ---------- Основная область ---------- */
     main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 12px; }
@@ -87,6 +102,7 @@
       border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
       background: #14171e;
     }
+    .map-wrap.placing { outline: 2px solid var(--gold); outline-offset: -2px; cursor: crosshair; }
     #map { width: 100%; height: 100%; }
     .map-placeholder {
       position: absolute; inset: 0; z-index: 15; display: none;
@@ -94,15 +110,43 @@
       padding: 18px; text-align: center; background: rgba(15,17,21,.94);
     }
     .map-placeholder.show { display: flex; }
-    .map-placeholder p { font-size: 13px; color: var(--muted); max-width: 320px; line-height: 1.4; }
+    .map-placeholder p { font-size: 0.8125rem; color: var(--muted); max-width: 320px; line-height: 1.4; }
     .legend {
       position: absolute; left: 8px; bottom: 8px; z-index: 10;
-      display: flex; gap: 8px; padding: 5px 9px; border-radius: 9px;
-      background: rgba(15,17,21,.82); font-size: 11px; color: var(--text);
-      backdrop-filter: blur(4px);
+      display: flex; flex-wrap: wrap; gap: 8px; padding: 5px 9px; border-radius: 9px;
+      background: rgba(15,17,21,.82); font-size: 0.6875rem; color: var(--text);
+      backdrop-filter: blur(4px); max-width: calc(100% - 16px);
     }
     .legend span { display: flex; align-items: center; gap: 4px; }
     .legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .place-banner {
+      position: absolute; left: 8px; right: 8px; top: 8px; z-index: 16; display: none;
+      align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 10px;
+      background: rgba(20,16,4,.92); border: 1px solid var(--gold); color: #fff4c2;
+      font-size: 0.75rem; font-weight: 700;
+    }
+    .place-banner.show { display: flex; }
+    .saved-pin {
+      display: flex; align-items: center; gap: 4px; transform: translate(-10px, -28px);
+      pointer-events: auto; white-space: nowrap;
+    }
+    .saved-pin-star {
+      width: 22px; height: 22px; border-radius: 50%;
+      display: grid; place-items: center; font-size: 13px; line-height: 1;
+      background: #3a2d00; color: var(--gold); border: 2px solid var(--gold);
+      box-shadow: 0 0 0 2px rgba(0,0,0,.45);
+    }
+    .saved-pin-name {
+      background: rgba(15,17,21,.88); color: #fff4c2; border: 1px solid var(--gold);
+      border-radius: 7px; padding: 2px 6px; font-size: 11px; font-weight: 800;
+    }
+    .dir-arrow {
+      width: 28px; height: 28px; display: grid; place-items: center;
+      transform-origin: 50% 50%;
+      filter: drop-shadow(0 0 2px #000);
+    }
+    .dir-arrow svg { width: 28px; height: 28px; display: block; }
 
     /* ---------- Лента сообщений ---------- */
     .feed {
@@ -113,11 +157,11 @@
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 11px 14px; border-bottom: 1px solid var(--line);
     }
-    .feed-title { font-weight: 700; font-size: 15px; }
-    .counter { font-size: 12px; color: var(--muted); }
+    .feed-title { font-weight: 700; font-size: 0.9375rem; }
+    .counter { font-size: 0.75rem; color: var(--muted); }
     .note {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      font-size: 11px; color: var(--medium); padding: 6px 14px 0;
+      font-size: 0.6875rem; color: var(--medium); padding: 6px 14px 0;
     }
     #alerts { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
     #alerts::-webkit-scrollbar { width: 6px; }
@@ -140,23 +184,34 @@
     }
     .alert-top { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; flex-wrap: wrap; }
     .badge {
-      font-size: 10px; font-weight: 800; letter-spacing: .5px; padding: 3px 7px; border-radius: 6px;
+      font-size: 0.625rem; font-weight: 800; letter-spacing: .5px; padding: 3px 7px; border-radius: 6px;
       background: rgba(255,77,79,.15); color: var(--high);
     }
     .badge.medium { background: rgba(255,167,38,.15); color: var(--medium); }
     .badge.low { background: rgba(67,196,99,.15); color: var(--low); }
+    .type-badge {
+      font-size: 0.625rem; font-weight: 800; padding: 3px 7px; border-radius: 6px;
+      background: rgba(255,255,255,.08); color: #f2f4f8; border: 1px solid rgba(255,255,255,.12);
+    }
+    .type-badge.fpv { background: rgba(255,77,79,.16); color: #ffb3b4; border-color: rgba(255,77,79,.35); }
+    .type-badge.uav { background: rgba(77,163,255,.16); color: #b9dcff; border-color: rgba(77,163,255,.35); }
+    .type-badge.missile { background: rgba(255,112,67,.16); color: #ffccbc; border-color: rgba(255,112,67,.4); }
+    .type-badge.airdefense { background: rgba(186,104,200,.16); color: #e1bee7; border-color: rgba(186,104,200,.4); }
+    .type-badge.artillery { background: rgba(255,167,38,.16); color: #ffe0b2; border-color: rgba(255,167,38,.4); }
+    .type-badge.clear { background: rgba(67,196,99,.16); color: #c7f3d1; border-color: rgba(67,196,99,.35); }
     .ttl-chip {
-      margin-left: auto; font-size: 11px; color: var(--muted);
+      margin-left: auto; font-size: 0.6875rem; color: var(--muted);
       padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.05);
     }
     .ttl-chip.gone { color: var(--low); background: rgba(67,196,99,.12); }
-    .place { font-weight: 700; font-size: 14px; }
-    .text { font-size: 14px; line-height: 1.4; color: #d5d9e2; }
-    .meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
-    .empty { text-align: center; color: var(--muted); padding: 30px 10px; font-size: 14px; }
+    .place { font-weight: 700; font-size: 0.875rem; }
+    .text { font-size: 0.875rem; line-height: 1.4; color: #d5d9e2; }
+    .dir-line { margin-top: 5px; font-size: 0.75rem; font-weight: 700; color: #ffe14a; }
+    .meta { margin-top: 6px; font-size: 0.75rem; color: var(--muted); }
+    .empty { text-align: center; color: var(--muted); padding: 30px 10px; font-size: 0.875rem; }
 
     .disclaimer {
-      font-size: 11px; line-height: 1.35; color: var(--muted);
+      font-size: 0.6875rem; line-height: 1.35; color: var(--muted);
       padding: 7px 14px; border-top: 1px solid var(--line);
       background: rgba(0,0,0,.18);
     }
@@ -175,10 +230,11 @@
       padding: 16px; display: flex; flex-direction: column; gap: 12px;
     }
     .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .modal-head h2 { font-size: 17px; }
+    .modal-head h2 { font-size: 1.0625rem; }
     .close-btn {
       background: var(--card2); color: var(--text); border: 1px solid var(--line);
-      width: 32px; height: 32px; border-radius: 9px; font-size: 16px; cursor: pointer;
+      width: calc(36px * var(--ui-scale)); height: calc(36px * var(--ui-scale));
+      border-radius: 9px; font-size: 1rem; cursor: pointer; flex-shrink: 0;
     }
     .guide-card {
       background: var(--card2); border-radius: 12px; padding: 12px;
@@ -186,28 +242,47 @@
     }
     .guide-card.warn { border-left-color: var(--medium); }
     .guide-card.ok { border-left-color: var(--low); }
-    .guide-card h3 { font-size: 14px; margin-bottom: 6px; }
-    .guide-card ul { padding-left: 18px; font-size: 13px; line-height: 1.5; color: #d5d9e2; }
+    .guide-card h3 { font-size: 0.875rem; margin-bottom: 6px; }
+    .guide-card ul { padding-left: 18px; font-size: 0.8125rem; line-height: 1.5; color: #d5d9e2; }
     .guide-card li + li { margin-top: 4px; }
     .sos-link {
       display: block; text-align: center; text-decoration: none; font-weight: 700;
-      padding: 11px; border-radius: 11px; background: #d32f2f; color: #fff; font-size: 14px;
+      padding: 11px; border-radius: 11px; background: #d32f2f; color: #fff; font-size: 0.875rem;
     }
     .field { display: flex; flex-direction: column; gap: 6px; }
-    .field label { font-size: 12px; color: var(--muted); }
+    .field label { font-size: 0.75rem; color: var(--muted); }
     .field input {
-      width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+      width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 0.8125rem;
       background: var(--bg); color: var(--text); border: 1px solid var(--line);
+      min-height: calc(40px * var(--ui-scale));
     }
-    .hint { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .hint { font-size: 0.75rem; color: var(--muted); line-height: 1.45; }
     .hint code { background: var(--card2); padding: 1px 5px; border-radius: 4px; color: var(--text); }
     .modal-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .preset-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .preset-row .btn { flex: 1 1 28%; }
+    .preset-row .btn.picked { border-color: var(--gold); color: var(--gold); background: rgba(255,213,74,.12); }
+    .place-list { display: flex; flex-direction: column; gap: 8px; }
+    .place-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 10px;
+    }
+    .place-item-name { font-weight: 700; font-size: 0.875rem; }
+    .place-item-meta { font-size: 0.6875rem; color: var(--muted); margin-top: 2px; }
+    .place-item-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .empty-places { font-size: 0.8125rem; color: var(--muted); text-align: center; padding: 8px 0; }
 
     /* ---------- Компьютер: карта слева, лента справа ---------- */
     @media (min-width: 900px) {
       main { flex-direction: row; }
       .map-wrap { height: auto; flex: 1.3; }
       .feed { flex: 1; max-width: 460px; }
+    }
+    html[data-font="xlarge"] .map-wrap { min-height: 180px; }
+    html[data-font="xlarge"] .legend { font-size: 0.75rem; }
+    @media (max-width: 899px) {
+      html[data-font="large"] .map-wrap { height: 32vh; }
+      html[data-font="xlarge"] .map-wrap { height: 28vh; min-height: 168px; }
     }
   </style>
 </head>
@@ -221,6 +296,8 @@
       </div>
     </div>
     <div class="actions">
+      <button class="btn gold" id="placesBtn" title="Мои точки — дом, работа, школа">⭐ <span class="lbl">Мои точки</span></button>
+      <button class="btn font-btn" id="fontBtn" title="Размер шрифта">Аа <span class="lbl" id="fontBtnLbl">Обычный</span></button>
       <button class="btn" id="geoBtn" title="Определить моё местоположение">📍 <span class="lbl">Где я?</span></button>
       <button class="btn" id="guideBtn" title="Памятка: что делать">📖 <span class="lbl">Памятка</span></button>
       <button class="btn" id="keyBtn" title="Ключ Яндекс.Карт">🔑</button>
@@ -230,14 +307,18 @@
 
   <div class="bars">
     <div class="status" id="status"><span class="dot"></span><span id="statusText">Уровень: ВЫСОКИЙ</span></div>
-    <div class="geo-bar" id="geoBar"><span id="geoText">Определяю местоположение…</span></div>
+    <div class="geo-bar" id="geoBar"><div id="geoText">Определяю местоположение…</div></div>
   </div>
 
   <main>
-    <div class="map-wrap">
+    <div class="map-wrap" id="mapWrap">
       <div id="map"></div>
+      <div class="place-banner" id="placeBanner">
+        <span id="placeBannerText">Нажмите на карту, чтобы поставить точку</span>
+        <button class="btn" id="cancelPlaceBtn" type="button">Отмена</button>
+      </div>
       <div class="map-placeholder" id="mapPlaceholder">
-        <div style="font-size:28px">🗺️</div>
+        <div style="font-size:1.75rem">🗺️</div>
         <strong>Нужен ключ Яндекс.Карт</strong>
         <p id="mapPlaceholderMsg">Ключ убран из кода приложения, чтобы его нельзя было украсть. Укажите ваш ключ один раз — он сохранится в браузере, либо положите его в файл <code>config.js</code>.</p>
         <button class="btn btn-primary" id="openKeyFromMap">🔑 Указать ключ</button>
@@ -246,6 +327,8 @@
         <span><i style="background:var(--high)"></i>Высокая</span>
         <span><i style="background:var(--medium)"></i>Средняя</span>
         <span><i style="background:var(--low)"></i>Отбой</span>
+        <span>⭐ точка</span>
+        <span>➤ курс</span>
       </div>
     </div>
 
@@ -261,6 +344,30 @@
       <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. <a id="openTermsLink">Условия использования</a></div>
     </section>
   </main>
+
+  <!-- Мои точки -->
+  <div class="modal-bg" id="placesModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>⭐ Мои точки</h2>
+        <button class="close-btn" data-close="placesModal">✕</button>
+      </div>
+      <p class="hint">Сохраните дом, работу или школу без GPS. Точки остаются в этом браузере и проверяются по зонам опасности, даже если геолокация выключена.</p>
+      <div class="preset-row" id="presetRow">
+        <button class="btn" type="button" data-preset="Дом">Дом</button>
+        <button class="btn" type="button" data-preset="Работа">Работа</button>
+        <button class="btn" type="button" data-preset="Школа">Школа</button>
+      </div>
+      <div class="field">
+        <label for="placeNameInput">Название точки</label>
+        <input id="placeNameInput" type="text" maxlength="24" placeholder="Например: Дом" autocomplete="off">
+      </div>
+      <div class="modal-row">
+        <button class="btn btn-primary" id="startPlaceBtn" type="button">Поставить на карте</button>
+      </div>
+      <div class="place-list" id="placeList"></div>
+    </div>
+  </div>
 
   <!-- Памятка «Что делать» -->
   <div class="modal-bg" id="guideModal">
@@ -319,6 +426,7 @@
           <li>Карта носит исключительно справочный и информационный характер и не является официальным источником МЧС, ЕДДС или органов власти.</li>
           <li>Данные могут отображаться с задержкой или неточностями. В случае угрозы в первую очередь ориентируйтесь на сирены, смс-оповещения и официальные каналы.</li>
           <li>Функция «Где я?» определяет координаты только локально в вашем браузере и никуда их не передаёт.</li>
+          <li>«Мои точки» хранятся только в этом браузере и никуда не отправляются. GPS для них не нужен.</li>
         </ul>
       </div>
 
@@ -356,6 +464,9 @@
     // В боевом режиме ставьте 20 * 60 * 1000 (20 мин). В демо — 45 сек, чтобы было видно автопогашение зон.
     const ZONE_TTL_MS = 45 * 1000;
     const KEY_STORAGE = 'klimovo_ymaps_key';
+    const PLACES_STORAGE = 'klimovo_saved_places';
+    const FONT_STORAGE = 'klimovo_font_scale';
+    const SAVED_NEAR_M = 1500;
 
     const LEVEL_NAME = { high: 'ВЫСОКАЯ', medium: 'СРЕДНЯЯ', low: 'ОТБОЙ' };
     const colors = {
@@ -363,6 +474,60 @@
       medium: { stroke: '#ffa726', fill: 'rgba(255,167,38,0.30)' },
       low:    { stroke: '#43c463', fill: 'rgba(67,196,99,0.25)' }
     };
+    const THREAT_TYPES = {
+      fpv:        { id: 'fpv', label: 'FPV-дрон', icon: '🛸', moving: true },
+      uav:        { id: 'uav', label: 'БПЛА самолётного типа', icon: '✈️', moving: true },
+      missile:    { id: 'missile', label: 'Ракетная опасность', icon: '🚀', moving: false },
+      airdefense: { id: 'airdefense', label: 'Работа ПВО', icon: '💥', moving: false },
+      artillery:  { id: 'artillery', label: 'Артобстрел', icon: '💣', moving: false },
+      clear:      { id: 'clear', label: 'Отбой', icon: '🟢', moving: false }
+    };
+    const FONT_PRESETS = [
+      { scale: '1', label: 'Обычный' },
+      { scale: '1.25', label: 'Крупный' },
+      { scale: '1.5', label: 'Очень крупный' }
+    ];
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+    function threatInfo(a) {
+      if (a.allClear || a.level === 'low') return THREAT_TYPES.clear;
+      return THREAT_TYPES[a.threatType] || THREAT_TYPES.fpv;
+    }
+    function headingToCardinal(deg) {
+      const dirs = ['север', 'северо-восток', 'восток', 'юго-восток', 'юг', 'юго-запад', 'запад', 'северо-запад'];
+      const i = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+      return dirs[i];
+    }
+    function directionText(a) {
+      if (a.directionLabel) return a.directionLabel;
+      if (a.heading == null || a.heading === '') return '';
+      return '→ на ' + headingToCardinal(Number(a.heading));
+    }
+
+    /* ---------- Размер шрифта ---------- */
+    let fontIndex = 0;
+    const fontBtn = document.getElementById('fontBtn');
+    const fontBtnLbl = document.getElementById('fontBtnLbl');
+    function applyFontScale(index) {
+      fontIndex = (index + FONT_PRESETS.length) % FONT_PRESETS.length;
+      const preset = FONT_PRESETS[fontIndex];
+      document.documentElement.style.setProperty('--ui-scale', preset.scale);
+      document.documentElement.dataset.font = preset.scale === '1.5' ? 'xlarge' : (preset.scale === '1.25' ? 'large' : 'normal');
+      fontBtnLbl.textContent = preset.label;
+      fontBtn.title = 'Размер шрифта: ' + preset.label;
+      try { localStorage.setItem(FONT_STORAGE, preset.scale); } catch (e) {}
+    }
+    (function initFont() {
+      let saved = '1';
+      try { saved = localStorage.getItem(FONT_STORAGE) || '1'; } catch (e) {}
+      const idx = FONT_PRESETS.findIndex(p => p.scale === saved);
+      applyFontScale(idx >= 0 ? idx : 0);
+    })();
+    fontBtn.onclick = () => applyFontScale(fontIndex + 1);
 
     /* ---------- Звук ---------- */
     let soundEnabled = true;
@@ -457,11 +622,22 @@
     const geoBtn = document.getElementById('geoBtn');
     const geoBar = document.getElementById('geoBar');
     const geoText = document.getElementById('geoText');
+    const mapWrap = document.getElementById('mapWrap');
+    const placeBanner = document.getElementById('placeBanner');
+    const placeBannerText = document.getElementById('placeBannerText');
+    const placeNameInput = document.getElementById('placeNameInput');
+    const placeList = document.getElementById('placeList');
 
     let map = null, safeCircle = null, userMarker = null;
     let userCoords = null, geoWatchId = null, lastProximityAlertId = null;
-    let activeZones = []; // { id, lat, lon, radius, level, place, circle, card, ttlEl, expiresAt }
+    let lastSavedAlertKeys = new Set();
+    let activeZones = []; // { id, lat, lon, radius, level, place, circle, card, ttlEl, expiresAt, arrows }
     let total = 0, nextId = 1, demoStarted = false;
+    let savedPlaces = loadPlaces();
+    let placeMarkers = [];
+    let placingName = null;
+    let savedPlaceLayout = null;
+    let dirArrowLayout = null;
 
     function nowTime() {
       return new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -478,6 +654,20 @@
       const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
       return Math.round(2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s)));
     }
+    function coordsFromPageEvent(e) {
+      if (!map) return null;
+      const projection = map.options.get('projection');
+      const globalPixels = map.converter.pageToGlobal([e.pageX, e.pageY]);
+      return projection.fromGlobalPixels(globalPixels, map.getZoom());
+    }
+    function destPoint(lat, lon, bearingDeg, distM) {
+      const R = 6371000, rad = Math.PI / 180;
+      const δ = distM / R, θ = bearingDeg * rad;
+      const φ1 = lat * rad, λ1 = lon * rad;
+      const φ2 = Math.asin(Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ));
+      const λ2 = λ1 + Math.atan2(Math.sin(θ) * Math.sin(δ) * Math.cos(φ1), Math.cos(δ) - Math.sin(φ1) * Math.sin(φ2));
+      return [φ2 / rad, λ2 / rad];
+    }
     function formatDist(m) {
       return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' км' : m + ' м';
     }
@@ -487,6 +677,153 @@
       return m > 0 ? `${m} мин ${r < 10 ? '0' : ''}${r} с` : `${r} с`;
     }
 
+    function loadPlaces() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(PLACES_STORAGE) || '[]');
+        if (!Array.isArray(raw)) return [];
+        return raw.filter(p => p && p.name && Number.isFinite(p.lat) && Number.isFinite(p.lon)).slice(0, 20);
+      } catch (e) { return []; }
+    }
+    function persistPlaces() {
+      localStorage.setItem(PLACES_STORAGE, JSON.stringify(savedPlaces));
+    }
+
+    function nearestZone(coords) {
+      let nearest = null, minDist = Infinity;
+      for (const z of activeZones) {
+        const d = distanceMeters(coords, [z.lat, z.lon]);
+        if (d < minDist) { minDist = d; nearest = z; }
+      }
+      return { nearest, minDist };
+    }
+
+    function setGeoLines(lines) {
+      geoText.innerHTML = lines.map(t => `<div class="geo-line">${t}</div>`).join('');
+    }
+
+    /* ---------- Мои точки ---------- */
+    document.getElementById('placesBtn').onclick = () => {
+      renderPlaceList();
+      openModal('placesModal');
+    };
+    document.querySelectorAll('#presetRow [data-preset]').forEach(btn => {
+      btn.onclick = () => {
+        placeNameInput.value = btn.dataset.preset;
+        document.querySelectorAll('#presetRow [data-preset]').forEach(b => b.classList.toggle('picked', b === btn));
+      };
+    });
+    placeNameInput.addEventListener('input', () => {
+      document.querySelectorAll('#presetRow [data-preset]').forEach(b => {
+        b.classList.toggle('picked', b.dataset.preset === placeNameInput.value.trim());
+      });
+    });
+    document.getElementById('startPlaceBtn').onclick = () => {
+      const name = placeNameInput.value.trim();
+      if (!name) {
+        placeNameInput.focus();
+        return;
+      }
+      if (!map) {
+        alert('Сначала загрузите карту: укажите ключ Яндекс.Карт.');
+        return;
+      }
+      closeModal('placesModal');
+      startPlacing(name);
+    };
+    document.getElementById('cancelPlaceBtn').onclick = () => stopPlacing();
+
+    function startPlacing(name) {
+      placingName = name;
+      mapWrap.classList.add('placing');
+      placeBanner.classList.add('show');
+      placeBannerText.textContent = 'Нажмите на карту, чтобы поставить «' + name + '»';
+    }
+    function stopPlacing() {
+      placingName = null;
+      mapWrap.classList.remove('placing');
+      placeBanner.classList.remove('show');
+    }
+    function finishPlacing(coords) {
+      if (!placingName) return;
+      const name = placingName;
+      stopPlacing();
+      const existing = savedPlaces.find(p => p.name === name);
+      if (existing) {
+        existing.lat = coords[0];
+        existing.lon = coords[1];
+      } else {
+        savedPlaces.push({ id: 'p' + Date.now(), name, lat: coords[0], lon: coords[1] });
+      }
+      persistPlaces();
+      renderSavedPlacesOnMap();
+      renderPlaceList();
+      updatePersonalStatus(true);
+      if (map) map.setCenter(coords, 15, { duration: 300 });
+    }
+
+    function renderPlaceList() {
+      if (!savedPlaces.length) {
+        placeList.innerHTML = '<div class="empty-places">Пока нет сохранённых точек</div>';
+        return;
+      }
+      placeList.innerHTML = savedPlaces.map(p => `
+        <div class="place-item" data-id="${escapeHtml(p.id)}">
+          <div>
+            <div class="place-item-name">⭐ ${escapeHtml(p.name)}</div>
+            <div class="place-item-meta">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</div>
+          </div>
+          <div class="place-item-actions">
+            <button class="btn" type="button" data-jump="${escapeHtml(p.id)}">На карте</button>
+            <button class="btn btn-danger" type="button" data-del="${escapeHtml(p.id)}">Удалить</button>
+          </div>
+        </div>`).join('');
+      placeList.querySelectorAll('[data-jump]').forEach(btn => {
+        btn.onclick = () => jumpToPlace(btn.dataset.jump);
+      });
+      placeList.querySelectorAll('[data-del]').forEach(btn => {
+        btn.onclick = () => deletePlace(btn.dataset.del);
+      });
+    }
+    function jumpToPlace(id) {
+      const p = savedPlaces.find(x => x.id === id);
+      if (!p) return;
+      closeModal('placesModal');
+      if (!map) return;
+      map.setCenter([p.lat, p.lon], 15, { duration: 400 });
+      const marker = placeMarkers.find(m => m.placeId === id);
+      if (marker && marker.placemark) marker.placemark.balloon.open();
+    }
+    function deletePlace(id) {
+      savedPlaces = savedPlaces.filter(p => p.id !== id);
+      persistPlaces();
+      renderSavedPlacesOnMap();
+      renderPlaceList();
+      updatePersonalStatus(false);
+    }
+
+    function renderSavedPlacesOnMap() {
+      if (!map) return;
+      placeMarkers.forEach(m => map.geoObjects.remove(m.placemark));
+      placeMarkers = [];
+      if (!savedPlaceLayout && window.ymaps) {
+        savedPlaceLayout = ymaps.templateLayoutFactory.createClass(
+          '<div class="saved-pin"><span class="saved-pin-star">★</span><span class="saved-pin-name">$[properties.iconContent]</span></div>'
+        );
+      }
+      savedPlaces.forEach(p => {
+        const placemark = new ymaps.Placemark([p.lat, p.lon], {
+          iconContent: p.name,
+          balloonContent: `<b>⭐ ${escapeHtml(p.name)}</b><br>Сохранённая точка`
+        }, {
+          iconLayout: savedPlaceLayout,
+          iconShape: { type: 'Rectangle', coordinates: [[-10, -28], [140, 4]] },
+          zIndex: 700
+        });
+        map.geoObjects.add(placemark);
+        placeMarkers.push({ placeId: p.id, placemark });
+      });
+    }
+
     /* ---------- Геолокация «Где я?» ---------- */
     geoBtn.onclick = () => {
       unlockAudio();
@@ -494,19 +831,19 @@
         navigator.geolocation.clearWatch(geoWatchId);
         geoWatchId = null;
         geoBtn.classList.remove('active');
-        geoBar.classList.remove('show');
         if (map && userMarker) { map.geoObjects.remove(userMarker); userMarker = null; }
         userCoords = null;
+        updatePersonalStatus(false);
         return;
       }
       if (!navigator.geolocation) {
         geoBar.className = 'geo-bar show';
-        geoText.textContent = 'Геолокация не поддерживается этим браузером.';
+        setGeoLines(['Геолокация не поддерживается этим браузером.']);
         return;
       }
       geoBtn.classList.add('active');
       geoBar.className = 'geo-bar show';
-      geoText.textContent = 'Определяю ваше местоположение…';
+      setGeoLines(['Определяю ваше местоположение…']);
 
       let centered = false;
       geoWatchId = navigator.geolocation.watchPosition(pos => {
@@ -525,43 +862,91 @@
             centered = true;
           }
         }
-        updateGeoStatus(true);
+        updatePersonalStatus(true);
       }, err => {
         geoBtn.classList.remove('active');
         geoWatchId = null;
         geoBar.className = 'geo-bar show';
-        geoText.textContent = err.code === 1
+        setGeoLines([err.code === 1
           ? 'Доступ к геолокации запрещён. Разрешите его в настройках браузера (работает по HTTPS).'
-          : 'Не удалось определить координаты. Проверьте GPS.';
+          : 'Не удалось определить координаты. Проверьте GPS.']);
       }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
     };
 
     function updateGeoStatus(allowBeep) {
-      if (!userCoords) return;
-      if (activeZones.length === 0) {
-        geoBar.className = 'geo-bar show ok';
-        geoText.textContent = '📍 Вы в безопасности — активных зон опасности нет';
+      updatePersonalStatus(allowBeep);
+    }
+
+    function updatePersonalStatus(allowBeep) {
+      const lines = [];
+      let worst = 'ok';
+      let beep = false;
+
+      if (userCoords) {
+        if (activeZones.length === 0) {
+          lines.push('📍 Вы в безопасности — активных зон опасности нет');
+        } else {
+          const { nearest, minDist } = nearestZone(userCoords);
+          if (minDist <= nearest.radius) {
+            worst = 'in-zone';
+            lines.push(`🚨 Вы в зоне опасности! ${escapeHtml(nearest.place)} (${formatDist(minDist)})`);
+            if (allowBeep && lastProximityAlertId !== nearest.id) {
+              lastProximityAlertId = nearest.id;
+              beep = true;
+            }
+          } else if (minDist <= nearest.radius + 1000) {
+            if (worst !== 'in-zone') worst = 'near';
+            lines.push(`⚠️ Опасность рядом: ${formatDist(minDist)} до «${escapeHtml(nearest.place)}»`);
+          } else {
+            lines.push(`📍 Вы вне зоны • ближайшая угроза в ${formatDist(minDist)} (${escapeHtml(nearest.place)})`);
+          }
+        }
+      }
+
+      if (savedPlaces.length) {
+        if (activeZones.length === 0) {
+          lines.push('⭐ Мои точки вне опасности');
+        } else {
+          savedPlaces.forEach(p => {
+            const { nearest, minDist } = nearestZone([p.lat, p.lon]);
+            if (!nearest) return;
+            const name = escapeHtml(p.name);
+            if (minDist <= nearest.radius) {
+              worst = 'in-zone';
+              lines.push(`🔴 «${name}» в зоне опасности!`);
+              const key = nearest.id + ':' + p.id;
+              if (allowBeep && !lastSavedAlertKeys.has(key)) {
+                lastSavedAlertKeys.add(key);
+                beep = true;
+              }
+            } else if (minDist <= nearest.radius + SAVED_NEAR_M) {
+              if (worst !== 'in-zone') worst = 'near';
+              lines.push(`⚠️ Рядом с «${name}» — ${formatDist(minDist)}`);
+              const key = nearest.id + ':' + p.id;
+              if (allowBeep && !lastSavedAlertKeys.has(key)) {
+                lastSavedAlertKeys.add(key);
+                beep = true;
+              }
+            }
+          });
+          if (savedPlaces.length && !lines.some(l => l.includes('«') || l.includes('Мои точки'))) {
+            lines.push('⭐ Мои точки вне ближайших зон');
+          }
+        }
+      }
+
+      const shouldShow = !!userCoords || savedPlaces.length > 0 || geoWatchId !== null;
+      if (!shouldShow) {
+        geoBar.classList.remove('show');
         return;
       }
-      let nearest = null, minDist = Infinity;
-      for (const z of activeZones) {
-        const d = distanceMeters(userCoords, [z.lat, z.lon]);
-        if (d < minDist) { minDist = d; nearest = z; }
+      if (!lines.length) {
+        geoBar.classList.remove('show');
+        return;
       }
-      if (minDist <= nearest.radius) {
-        geoBar.className = 'geo-bar show in-zone';
-        geoText.textContent = `🚨 Вы в зоне опасности! ${nearest.place} (${formatDist(minDist)})`;
-        if (allowBeep && lastProximityAlertId !== nearest.id) {
-          lastProximityAlertId = nearest.id;
-          playProximitySound();
-        }
-      } else if (minDist <= nearest.radius + 1000) {
-        geoBar.className = 'geo-bar show near';
-        geoText.textContent = `⚠️ Опасность рядом: ${formatDist(minDist)} до «${nearest.place}»`;
-      } else {
-        geoBar.className = 'geo-bar show ok';
-        geoText.textContent = `📍 Вы вне зоны • ближайшая угроза в ${formatDist(minDist)} (${nearest.place})`;
-      }
+      geoBar.className = 'geo-bar show ' + worst;
+      setGeoLines(lines);
+      if (beep) playProximitySound();
     }
 
     /* ---------- Работа с зонами и TTL ---------- */
@@ -586,11 +971,17 @@
         statusEl.className = 'status medium';
         statusText.textContent = `Уровень: СРЕДНИЙ (активных зон: ${activeZones.length})`;
       }
-      updateGeoStatus(false);
+      updatePersonalStatus(false);
+    }
+
+    function removeMapObjects(list) {
+      if (!map || !list) return;
+      list.forEach(obj => { if (obj) map.geoObjects.remove(obj); });
     }
 
     function removeZone(z, reasonText) {
       if (map && z.circle) map.geoObjects.remove(z.circle);
+      removeMapObjects(z.arrows);
       if (z.card) z.card.classList.add('expired');
       if (z.ttlEl) {
         z.ttlEl.textContent = reasonText;
@@ -615,6 +1006,51 @@
       if (changed) recomputeOverallStatus();
     }, 1000);
 
+    function balloonHtml(a) {
+      const type = threatInfo(a);
+      const dir = directionText(a);
+      return `<b>${escapeHtml(a.place)}</b><br>` +
+        `${type.icon} ${escapeHtml(type.label)}<br>` +
+        `${escapeHtml(a.text)}` +
+        (dir ? `<br><b>${escapeHtml(dir)}</b>` : '') +
+        `<br><small>${escapeHtml(a.time)} • ${escapeHtml(a.source)}</small>`;
+    }
+
+    function addDirectionArrow(a, radius) {
+      if (!map || a.heading == null || a.heading === '') return [];
+      const heading = Number(a.heading);
+      if (!Number.isFinite(heading)) return [];
+      const start = destPoint(a.lat, a.lon, heading, Math.max(80, radius * 0.2));
+      const tip = destPoint(a.lat, a.lon, heading, radius + 750);
+      const left = destPoint(tip[0], tip[1], heading + 155, 180);
+      const right = destPoint(tip[0], tip[1], heading - 155, 180);
+      const shaft = new ymaps.Polyline([start, tip], {}, {
+        strokeColor: '#ffe14a', strokeWidth: 5, strokeOpacity: 0.95, zIndex: 650
+      });
+      const head = new ymaps.Polyline([left, tip, right], {}, {
+        strokeColor: '#ffe14a', strokeWidth: 5, strokeOpacity: 0.95, zIndex: 651
+      });
+      if (!dirArrowLayout) {
+        dirArrowLayout = ymaps.templateLayoutFactory.createClass(
+          '<div class="dir-arrow" style="transform: rotate($[properties.heading]deg)">' +
+          '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 2 L24 24 L14 19 L4 24 Z" fill="#ffe14a" stroke="#1a1400" stroke-width="1.6"/></svg>' +
+          '</div>'
+        );
+      }
+      const mark = new ymaps.Placemark(tip, {
+        heading: heading,
+        balloonContent: `<b>Курс угрозы</b><br>${escapeHtml(directionText(a) || ('→ на ' + headingToCardinal(heading)))}`
+      }, {
+        iconLayout: dirArrowLayout,
+        iconShape: { type: 'Circle', coordinates: [0, 0], radius: 16 },
+        zIndex: 660
+      });
+      map.geoObjects.add(shaft);
+      map.geoObjects.add(head);
+      map.geoObjects.add(mark);
+      return [shaft, head, mark];
+    }
+
     function addAlert(a, isNew) {
       // Локальный отбой: снимаем ближайшую активную зону в радиусе 1.2 км
       if (a.level === 'low' && !a.allClear) {
@@ -633,21 +1069,25 @@
       if (map) {
         circle = new ymaps.Circle(
           [[a.lat, a.lon], radius],
-          { balloonContent: `<b>${a.place}</b><br>${a.text}<br><small>${a.time} • ${a.source}</small>` },
+          { balloonContent: balloonHtml(a) },
           { strokeColor: colors[a.level].stroke, strokeWidth: 2, fillColor: colors[a.level].fill }
         );
         map.geoObjects.add(circle);
       }
+      const arrows = addDirectionArrow(a, radius);
 
       const id = nextId++;
       const expiresAt = Date.now() + ZONE_TTL_MS;
       const { card, ttlEl } = addCard(a, isNew, [a.lat, a.lon], circle, formatLeft(ZONE_TTL_MS));
-      activeZones.push({ id, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place, circle, card, ttlEl, expiresAt });
+      activeZones.push({
+        id, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place,
+        circle, card, ttlEl, expiresAt, arrows, heading: a.heading, threatType: a.threatType
+      });
 
       recomputeOverallStatus();
       if (isNew && (a.level === 'high' || a.level === 'medium')) {
         playAlertSound();
-        updateGeoStatus(true);
+        updatePersonalStatus(true);
       }
     }
 
@@ -663,16 +1103,20 @@
       const empty = panel.querySelector('.empty');
       if (empty) empty.remove();
 
+      const type = threatInfo(a);
+      const dir = directionText(a);
       const div = document.createElement('div');
       div.className = `alert ${a.level}${isNew ? ' new' : ''}`;
       div.innerHTML = `
         <div class="alert-top">
           <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : LEVEL_NAME[a.level]}</span>
-          <span class="place">${a.place}</span>
+          <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
+          <span class="place">${escapeHtml(a.place)}</span>
           ${ttlLabel ? `<span class="ttl-chip">⏳ ${ttlLabel}</span>` : ''}
         </div>
-        <div class="text">${a.text}</div>
-        <div class="meta">${a.time} • ${a.source}</div>`;
+        <div class="text">${escapeHtml(a.text)}</div>
+        ${dir ? `<div class="dir-line">${escapeHtml(dir)}</div>` : ''}
+        <div class="meta">${escapeHtml(a.time)} • ${escapeHtml(a.source)}</div>`;
       const ttlEl = div.querySelector('.ttl-chip');
       div.onclick = () => {
         if (!map) return;
@@ -714,6 +1158,7 @@
       if (!key) {
         document.getElementById('mapPlaceholder').classList.add('show');
         startDemo(); // Лента и статус работают даже без карты
+        updatePersonalStatus(false);
         return;
       }
       const s = document.createElement('script');
@@ -723,6 +1168,7 @@
         document.getElementById('mapPlaceholderMsg').textContent = 'Не удалось загрузить Яндекс.Карты. Проверьте ключ и ограничения по домену.';
         document.getElementById('mapPlaceholder').classList.add('show');
         startDemo();
+        updatePersonalStatus(false);
       };
       document.head.appendChild(s);
     }
@@ -739,27 +1185,51 @@
         { balloonContent: '<b>рп. Климово</b><br>Административный центр' },
         { preset: 'islands#blueCircleDotIcon' }));
 
+      const onPlacePointer = e => {
+        if (!placingName || !map) return;
+        const cls = String(e.target.className || '');
+        if (cls.includes('control') || (e.target.closest && e.target.closest('[class*="control"]'))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const coords = coordsFromPageEvent(e) || (e.get && e.get('coords'));
+        if (coords) finishPlacing(coords);
+      };
+      document.getElementById('map').addEventListener('click', onPlacePointer, true);
+      map.events.add('click', e => {
+        if (!placingName) return;
+        finishPlacing(e.get('coords'));
+      });
+      map.geoObjects.events.add('click', e => {
+        if (!placingName) return;
+        const coords = e.get('coords');
+        if (coords) finishPlacing(coords);
+      });
+      map.geoObjects.events.add('balloonopen', e => {
+        if (!placingName) return;
+        const target = e.get('target');
+        if (target && target.balloon) target.balloon.close();
+      });
+
+      renderSavedPlacesOnMap();
       startDemo();
+      updatePersonalStatus(false);
     }
 
     /* ---------- Демо-данные ---------- */
     const initialAlerts = [
-      { lat: 52.3792, lon: 32.1958, level: 'high', place: 'Дом культуры (ул. Коммунистическая, 1А)', text: 'ФПВ над ДК / площадью Ленина. Не выходить!', time: 'сегодня 15:55', source: 'Центр ЕДДС' },
-      { lat: 52.3930, lon: 32.1550, level: 'high', place: 'Заправка Роснефть (ул. Октябрьская)', text: 'Подлетает к заправке Роснефть. Машины стоп!', time: 'сегодня 16:20', source: 'Центр ЕДДС' }
-    ];
-    const possibleNew = [
-      { lat: 52.3869, lon: 32.1936, level: 'high', place: 'ул. Ленина', text: 'ФПВ над улицей Ленина!', source: 'Центр ЕДДС' },
-      { lat: 52.370, lon: 32.205, level: 'medium', place: 'Окраина восточная', text: 'Беспилотник движется в сторону восточной окраины', source: 'Центр ЕДДС' },
-      { lat: 52.3788, lon: 32.1830, level: 'high', place: 'Школа №1 (ул. Советская, 61)', text: 'Подлетает к школе. Оставаться в укрытии!', source: 'Центр ЕДДС' },
-      { lat: 52.370, lon: 32.205, level: 'low', place: 'Окраина восточная', text: 'Локальный отбой по восточной окраине', source: 'Центр ЕДДС' }
+      { lat: 52.3792, lon: 32.1958, level: 'high', threatType: 'fpv', heading: 250, directionLabel: '→ на запад, к центру', place: 'Дом культуры (ул. Коммунистическая, 1А)', text: 'FPV-дрон над ДК / площадью Ленина. Не выходить!', time: 'сегодня 15:55', source: 'Центр ЕДДС' },
+      { lat: 52.3930, lon: 32.1550, level: 'high', threatType: 'fpv', heading: 110, directionLabel: '→ на восток, к заправке', place: 'Заправка Роснефть (ул. Октябрьская)', text: 'FPV-дрон подлетает к заправке Роснефть. Машины стоп!', time: 'сегодня 16:20', source: 'Центр ЕДДС' }
     ];
     const demoSequence = [
-      possibleNew[0],
-      possibleNew[1],
-      possibleNew[2],
-      possibleNew[3],
-      { allClear: true, level: 'low', place: 'рп. Климово', text: 'Отбой опасности по всему посёлку. Можно выходить.', source: 'Центр ЕДДС' },
-      { allClear: true, level: 'low', place: 'рп. Климово', text: 'Обстановка спокойная, угрозы нет.', source: 'Центр ЕДДС' }
+      { lat: 52.3869, lon: 32.1936, level: 'high', threatType: 'fpv', heading: 190, directionLabel: '→ на юг, вдоль ул. Ленина', place: 'ул. Ленина', text: 'FPV-дрон над улицей Ленина!', source: 'Центр ЕДДС' },
+      { lat: 52.370, lon: 32.205, level: 'medium', threatType: 'uav', heading: 290, directionLabel: '→ на запад, к центру', place: 'Окраина восточная', text: 'БПЛА самолётного типа движется к восточной окраине', source: 'Центр ЕДДС' },
+      { lat: 52.3788, lon: 32.1830, level: 'high', threatType: 'fpv', heading: 80, directionLabel: '→ на восток, к школе', place: 'Школа №1 (ул. Советская, 61)', text: 'FPV-дрон подлетает к школе. Оставаться в укрытии!', source: 'Центр ЕДДС' },
+      { lat: 52.370, lon: 32.205, level: 'low', threatType: 'clear', place: 'Окраина восточная', text: 'Локальный отбой по восточной окраине', source: 'Центр ЕДДС' },
+      { lat: 52.3815, lon: 32.1990, level: 'high', threatType: 'missile', place: 'Центр посёлка', text: 'Ракетная опасность. Немедленно в укрытие!', source: 'Центр ЕДДС' },
+      { lat: 52.3760, lon: 32.1900, level: 'medium', threatType: 'airdefense', place: 'Юго-запад Климово', text: 'Работа ПВО. Не выходить на улицу и не снимать небо.', source: 'Центр ЕДДС' },
+      { lat: 52.3725, lon: 32.2100, level: 'high', threatType: 'artillery', place: 'Восточная окраина', text: 'Артобстрел. Уйти от окон, в укрытие!', source: 'Центр ЕДДС' },
+      { allClear: true, level: 'low', threatType: 'clear', place: 'рп. Климово', text: 'Отбой опасности по всему посёлку. Можно выходить.', source: 'Центр ЕДДС' },
+      { allClear: true, level: 'low', threatType: 'clear', place: 'рп. Климово', text: 'Обстановка спокойная, угрозы нет.', source: 'Центр ЕДДС' }
     ];
 
     boot();
