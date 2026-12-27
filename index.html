@@ -195,9 +195,6 @@
     }
     .type-badge.fpv { background: rgba(255,77,79,.16); color: #ffb3b4; border-color: rgba(255,77,79,.35); }
     .type-badge.uav { background: rgba(77,163,255,.16); color: #b9dcff; border-color: rgba(77,163,255,.35); }
-    .type-badge.missile { background: rgba(255,112,67,.16); color: #ffccbc; border-color: rgba(255,112,67,.4); }
-    .type-badge.airdefense { background: rgba(186,104,200,.16); color: #e1bee7; border-color: rgba(186,104,200,.4); }
-    .type-badge.artillery { background: rgba(255,167,38,.16); color: #ffe0b2; border-color: rgba(255,167,38,.4); }
     .type-badge.clear { background: rgba(67,196,99,.16); color: #c7f3d1; border-color: rgba(67,196,99,.35); }
     .ttl-chip {
       margin-left: auto; font-size: 0.6875rem; color: var(--muted);
@@ -475,12 +472,9 @@
       low:    { stroke: '#43c463', fill: 'rgba(67,196,99,0.25)' }
     };
     const THREAT_TYPES = {
-      fpv:        { id: 'fpv', label: 'FPV-дрон', icon: '🛸', moving: true },
-      uav:        { id: 'uav', label: 'БПЛА самолётного типа', icon: '✈️', moving: true },
-      missile:    { id: 'missile', label: 'Ракетная опасность', icon: '🚀', moving: false },
-      airdefense: { id: 'airdefense', label: 'Работа ПВО', icon: '💥', moving: false },
-      artillery:  { id: 'artillery', label: 'Артобстрел', icon: '💣', moving: false },
-      clear:      { id: 'clear', label: 'Отбой', icon: '🟢', moving: false }
+      fpv:   { id: 'fpv', label: 'FPV-дрон', icon: '🛸', moving: true },
+      uav:   { id: 'uav', label: 'БПЛА', icon: '✈️', moving: true },
+      clear: { id: 'clear', label: 'Отбой', icon: '🟢', moving: false }
     };
     const FONT_PRESETS = [
       { scale: '1', label: 'Обычный' },
@@ -1222,12 +1216,11 @@
     ];
     const demoSequence = [
       { lat: 52.3869, lon: 32.1936, level: 'high', threatType: 'fpv', heading: 190, directionLabel: '→ на юг, вдоль ул. Ленина', place: 'ул. Ленина', text: 'FPV-дрон над улицей Ленина!', source: 'Центр ЕДДС' },
-      { lat: 52.370, lon: 32.205, level: 'medium', threatType: 'uav', heading: 290, directionLabel: '→ на запад, к центру', place: 'Окраина восточная', text: 'БПЛА самолётного типа движется к восточной окраине', source: 'Центр ЕДДС' },
+      { lat: 52.370, lon: 32.205, level: 'medium', threatType: 'uav', heading: 20, directionLabel: '→ на север, в глубь области', place: 'Окраина восточная', text: 'БПЛА пролетает над восточной окраиной и уходит в глубь.', source: 'Центр ЕДДС' },
       { lat: 52.3788, lon: 32.1830, level: 'high', threatType: 'fpv', heading: 80, directionLabel: '→ на восток, к школе', place: 'Школа №1 (ул. Советская, 61)', text: 'FPV-дрон подлетает к школе. Оставаться в укрытии!', source: 'Центр ЕДДС' },
       { lat: 52.370, lon: 32.205, level: 'low', threatType: 'clear', place: 'Окраина восточная', text: 'Локальный отбой по восточной окраине', source: 'Центр ЕДДС' },
-      { lat: 52.3815, lon: 32.1990, level: 'high', threatType: 'missile', place: 'Центр посёлка', text: 'Ракетная опасность. Немедленно в укрытие!', source: 'Центр ЕДДС' },
-      { lat: 52.3760, lon: 32.1900, level: 'medium', threatType: 'airdefense', place: 'Юго-запад Климово', text: 'Работа ПВО. Не выходить на улицу и не снимать небо.', source: 'Центр ЕДДС' },
-      { lat: 52.3725, lon: 32.2100, level: 'high', threatType: 'artillery', place: 'Восточная окраина', text: 'Артобстрел. Уйти от окон, в укрытие!', source: 'Центр ЕДДС' },
+      { lat: 52.3815, lon: 32.1990, level: 'medium', threatType: 'uav', heading: 35, directionLabel: '→ на северо-восток, транзитом в глубь', place: 'Центр посёлка', text: 'БПЛА идёт транзитом над Климово, курс в глубь области.', source: 'Центр ЕДДС' },
+      { lat: 52.3760, lon: 32.1900, level: 'high', threatType: 'fpv', heading: 300, directionLabel: '→ на северо-запад, к окраине', place: 'Юго-запад Климово', text: 'FPV-дрон замечен на юго-западе. Не выходить!', source: 'Центр ЕДДС' },
       { allClear: true, level: 'low', threatType: 'clear', place: 'рп. Климово', text: 'Отбой опасности по всему посёлку. Можно выходить.', source: 'Центр ЕДДС' },
       { allClear: true, level: 'low', threatType: 'clear', place: 'рп. Климово', text: 'Обстановка спокойная, угрозы нет.', source: 'Центр ЕДДС' }
     ];
