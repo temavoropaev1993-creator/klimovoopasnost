@@ -177,6 +177,7 @@
     .alert.medium { border-left-color: var(--medium); }
     .alert.low { border-left-color: var(--low); }
     .alert.expired { opacity: .55; }
+    .alert.urgent { box-shadow: inset 0 0 0 1px rgba(255,77,79,.55); }
     .alert.new { animation: flash 1.6s ease-out; }
     @keyframes flash {
       0% { background: rgba(255,77,79,.32); transform: translateY(-6px); }
@@ -335,7 +336,7 @@
         <div class="counter" id="counter">0</div>
       </div>
       <div class="note">
-        <span>Демо: тревоги и отбой каждые 12 сек • зоны гаснут через 45 сек</span>
+        <span>Демо 27.12: сообщения Центра ЕДДС каждые 12 сек • в конце — отмена и «Отбой»</span>
       </div>
       <div id="alerts"><div class="empty">Сообщений пока нет</div></div>
       <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. <a id="openTermsLink">Условия использования</a></div>
@@ -458,8 +459,10 @@
   <script>
     const MAX_ITEMS = 40;
     const CENTER = [52.379, 32.197];
-    // В боевом режиме ставьте 20 * 60 * 1000 (20 мин). В демо — 45 сек, чтобы было видно автопогашение зон.
-    const ZONE_TTL_MS = 45 * 1000;
+    // Климово, Сачковичи и дорога в сторону Чернооково — чтобы все точки демо были на экране.
+    const DEMO_BOUNDS = [[52.336, 32.178], [52.396, 32.275]];
+    // В боевом режиме ставьте 20 * 60 * 1000 (20 мин). В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
+    const ZONE_TTL_MS = 2 * 60 * 1000;
     const KEY_STORAGE = 'klimovo_ymaps_key';
     const PLACES_STORAGE = 'klimovo_saved_places';
     const FONT_STORAGE = 'klimovo_font_scale';
@@ -1046,16 +1049,30 @@
     }
 
     function addAlert(a, isNew) {
-      // Локальный отбой: снимаем ближайшую активную зону в радиусе 1.2 км
+      if (a.feedOnly) {
+        addCard(a, isNew, a.lat != null ? [a.lat, a.lon] : CENTER, null, null);
+        if (isNew && (a.level === 'high' || a.level === 'medium')) playAlertSound();
+        focusDemoAlert(a);
+        return;
+      }
+
+      // Локальный отбой: снимаем зону по названию и/или в радиусе (по умолчанию 1.2 км)
       if (a.level === 'low' && !a.allClear) {
+        const radiusClear = a.clearRadius != null ? a.clearRadius : 1200;
+        const places = a.clearPlaces || [a.place];
         const toClear = activeZones.filter(z =>
-          z.place === a.place || distanceMeters([z.lat, z.lon], [a.lat, a.lon]) <= 1200
+          places.includes(z.place) || (radiusClear > 0 && a.lat != null && distanceMeters([z.lat, z.lon], [a.lat, a.lon]) <= radiusClear)
         );
         toClear.forEach(z => removeZone(z, 'отбой по району'));
         addCard(a, isNew, [a.lat, a.lon], null, null);
         recomputeOverallStatus();
         if (isNew) playClearSound();
+        focusDemoAlert(a);
         return;
+      }
+
+      if (a.replacesPlace) {
+        activeZones.filter(z => z.place === a.replacesPlace).forEach(z => removeZone(z, 'уточнение места'));
       }
 
       const radius = a.level === 'high' ? 600 : 450;
@@ -1083,14 +1100,45 @@
         playAlertSound();
         updatePersonalStatus(true);
       }
+      focusDemoAlert(a);
     }
 
     function allClear(a) {
       for (const z of [...activeZones]) removeZone(z, 'общий отбой');
       addCard(a, true, CENTER, null, null);
       recomputeOverallStatus();
-      if (map) map.setCenter(CENTER, 13, { duration: 400 });
+      if (map) map.container.fitToViewport();
+      fitDemoBounds(400);
       playClearSound();
+    }
+
+    function fitDemoBounds(duration) {
+      if (!map) return;
+      map.container.fitToViewport();
+      map.setBounds(DEMO_BOUNDS, {
+        checkZoomRange: true,
+        zoomMargin: 28,
+        duration: duration == null ? 0 : duration
+      });
+    }
+
+    function focusDemoAlert(a) {
+      if (!map) return;
+      if (!a || a.allClear || a.lat == null || a.lon == null) {
+        fitDemoBounds(400);
+        return;
+      }
+      const pts = [[a.lat, a.lon], CENTER, [52.3474, 32.2187], [52.3777, 32.2400]];
+      activeZones.forEach(z => pts.push([z.lat, z.lon]));
+      let minLat = 90, minLon = 180, maxLat = -90, maxLon = -180;
+      pts.forEach(([lat, lon]) => {
+        minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
+        minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon);
+      });
+      map.setBounds(
+        [[minLat - 0.008, minLon - 0.012], [maxLat + 0.008, maxLon + 0.012]],
+        { checkZoomRange: true, zoomMargin: 28, duration: 400 }
+      );
     }
 
     function addCard(a, isNew, coords, circle, ttlLabel) {
@@ -1100,7 +1148,7 @@
       const type = threatInfo(a);
       const dir = directionText(a);
       const div = document.createElement('div');
-      div.className = `alert ${a.level}${isNew ? ' new' : ''}`;
+      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}`;
       div.innerHTML = `
         <div class="alert-top">
           <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : LEVEL_NAME[a.level]}</span>
@@ -1127,17 +1175,26 @@
     }
 
     /* ---------- Запуск демо ---------- */
+    function playDemoStep(step) {
+      const a = { ...demoSequence[step % demoSequence.length] };
+      if (!a.time) a.time = nowTime();
+      if (a.allClear) allClear(a); else addAlert(a, step > 0);
+    }
+
     function startDemo() {
       if (demoStarted) return;
       demoStarted = true;
-      initialAlerts.forEach(a => addAlert({ ...a }, false));
+      recomputeOverallStatus();
+      fitDemoBounds(0);
       let step = 0;
-      setInterval(() => {
-        const a = { ...demoSequence[step % demoSequence.length] };
-        a.time = nowTime();
+      const tick = () => {
+        playDemoStep(step);
+        const current = demoSequence[step % demoSequence.length];
         step++;
-        if (a.allClear) allClear(a); else addAlert(a, true);
-      }, 12000);
+        // После «Отбой» держим зелёную отмену дольше, чтобы её было видно.
+        setTimeout(tick, current.allClear ? 24000 : 12000);
+      };
+      tick();
     }
 
     /* ---------- Динамическая загрузка Яндекс.Карт без ключа в коде ---------- */
@@ -1170,7 +1227,7 @@
     function initMap() {
       map = new ymaps.Map('map', {
         center: CENTER,
-        zoom: 13,
+        zoom: 12,
         type: 'yandex#hybrid',
         controls: ['zoomControl', 'typeSelector', 'fullscreenControl']
       }, { suppressMapOpenBlock: true });
@@ -1178,6 +1235,10 @@
       map.geoObjects.add(new ymaps.Placemark(CENTER,
         { balloonContent: '<b>рп. Климово</b><br>Административный центр' },
         { preset: 'islands#blueCircleDotIcon' }));
+      map.geoObjects.add(new ymaps.Placemark([52.3474, 32.2187],
+        { balloonContent: '<b>с. Сачковичи</b>' },
+        { preset: 'islands#grayCircleDotIcon' }));
+      fitDemoBounds(0);
 
       const onPlacePointer = e => {
         if (!placingName || !map) return;
@@ -1205,24 +1266,24 @@
       });
 
       renderSavedPlacesOnMap();
+      window.addEventListener('resize', () => {
+        if (map) map.container.fitToViewport();
+      });
       startDemo();
       updatePersonalStatus(false);
     }
 
-    /* ---------- Демо-данные ---------- */
-    const initialAlerts = [
-      { lat: 52.3792, lon: 32.1958, level: 'high', threatType: 'fpv', heading: 250, directionLabel: '→ на запад, к центру', place: 'Дом культуры (ул. Коммунистическая, 1А)', text: 'FPV-дрон над ДК / площадью Ленина. Не выходить!', time: 'сегодня 15:55', source: 'Центр ЕДДС' },
-      { lat: 52.3930, lon: 32.1550, level: 'high', threatType: 'fpv', heading: 110, directionLabel: '→ на восток, к заправке', place: 'Заправка Роснефть (ул. Октябрьская)', text: 'FPV-дрон подлетает к заправке Роснефть. Машины стоп!', time: 'сегодня 16:20', source: 'Центр ЕДДС' }
-    ];
+    /* ---------- Демо-данные: Центр ЕДДС, 27.12.2026 ---------- */
     const demoSequence = [
-      { lat: 52.3869, lon: 32.1936, level: 'high', threatType: 'fpv', heading: 190, directionLabel: '→ на юг, вдоль ул. Ленина', place: 'ул. Ленина', text: 'FPV-дрон над улицей Ленина!', source: 'Центр ЕДДС' },
-      { lat: 52.370, lon: 32.205, level: 'medium', threatType: 'uav', heading: 20, directionLabel: '→ на север, в глубь области', place: 'Окраина восточная', text: 'БПЛА пролетает над восточной окраиной и уходит в глубь.', source: 'Центр ЕДДС' },
-      { lat: 52.3788, lon: 32.1830, level: 'high', threatType: 'fpv', heading: 80, directionLabel: '→ на восток, к школе', place: 'Школа №1 (ул. Советская, 61)', text: 'FPV-дрон подлетает к школе. Оставаться в укрытии!', source: 'Центр ЕДДС' },
-      { lat: 52.370, lon: 32.205, level: 'low', threatType: 'clear', place: 'Окраина восточная', text: 'Локальный отбой по восточной окраине', source: 'Центр ЕДДС' },
-      { lat: 52.3815, lon: 32.1990, level: 'medium', threatType: 'uav', heading: 35, directionLabel: '→ на северо-восток, транзитом в глубь', place: 'Центр посёлка', text: 'БПЛА идёт транзитом над Климово, курс в глубь области.', source: 'Центр ЕДДС' },
-      { lat: 52.3760, lon: 32.1900, level: 'high', threatType: 'fpv', heading: 300, directionLabel: '→ на северо-запад, к окраине', place: 'Юго-запад Климово', text: 'FPV-дрон замечен на юго-западе. Не выходить!', source: 'Центр ЕДДС' },
-      { allClear: true, level: 'low', threatType: 'clear', place: 'рп. Климово', text: 'Отбой опасности по всему посёлку. Можно выходить.', source: 'Центр ЕДДС' },
-      { allClear: true, level: 'low', threatType: 'clear', place: 'рп. Климово', text: 'Обстановка спокойная, угрозы нет.', source: 'Центр ЕДДС' }
+      { lat: 52.34477, lon: 32.22981, level: 'high', threatType: 'fpv', heading: 133, directionLabel: '→ на юго-восток, вдоль ул. Октябрьской', place: 'Сачковичи, ул. Октябрьская', text: 'ФПВ идет в Сачковичах по Октябрьской СТОП КОЛЕСА', time: 'сегодня 20:13', source: 'Центр ЕДДС' },
+      { lat: 52.34738, lon: 32.21871, level: 'high', threatType: 'fpv', feedOnly: true, urgent: true, place: 'Сачковичи / Климово', text: 'УЙТИ С УЛИЦ — СТОП КОЛЕСА', time: 'сегодня 20:14', source: 'Центр ЕДДС' },
+      { lat: 52.36635, lon: 32.20016, level: 'high', threatType: 'fpv', directionLabel: 'кружит, зона повышенного риска', place: 'Склады РАЙПО', text: 'Изображение с ФПВ пропало, предварительно кружит в районе складов РАЙПо', time: 'сегодня 20:16', source: 'Центр ЕДДС' },
+      { lat: 52.36719, lon: 32.20341, level: 'high', threatType: 'fpv', place: 'Вышка на стадионе', text: 'ФПВ в районе вышки на стадионе', time: 'сегодня 20:17', source: 'Центр ЕДДС' },
+      { lat: 52.34525, lon: 32.20739, level: 'high', threatType: 'fpv', replacesPlace: 'Вышка на стадионе', place: 'Мираторг, Сачковичи', text: 'Отставить, Мираторг Сачковичи', time: 'сегодня 20:18', source: 'Центр ЕДДС' },
+      { lat: 52.36050, lon: 32.20580, level: 'high', threatType: 'fpv', heading: 183, directionLabel: '→ на юг, по трассе Климово — Сачковичи', place: 'Климово — Сачковичи', text: 'Климово — Сачковичи СТОП КОЛЕСА', time: 'сегодня 20:19', source: 'Центр ЕДДС' },
+      { lat: 52.37770, lon: 32.24000, level: 'high', threatType: 'fpv', heading: 80, directionLabel: '→ на восток, в сторону Чернооково • ждун', place: 'В сторону Чернооково', text: 'В сторону Чернооково СТОП КОЛЕСА, сидит ждун', time: 'сегодня 21:17', source: 'Центр ЕДДС' },
+      { lat: 52.36050, lon: 32.20580, level: 'low', threatType: 'clear', clearPlaces: ['Климово — Сачковичи'], clearRadius: 0, place: 'Климово — Сачковичи', text: 'На данный момент Климово — Сачковичи без фиксаций ФПВ.', time: 'сегодня', source: 'Центр ЕДДС' },
+      { allClear: true, level: 'low', threatType: 'clear', place: 'рп. Климово', text: 'Отбой', time: 'сегодня', source: 'Центр ЕДДС' }
     ];
 
     boot();
