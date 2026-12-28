@@ -340,7 +340,6 @@
       <button class="btn font-btn" id="fontBtn" type="button" title="Размер шрифта" aria-label="Размер шрифта">Аа <span class="lbl" id="fontBtnLbl">Обычный</span></button>
       <button class="btn" id="geoBtn" type="button" title="Определить моё местоположение" aria-label="Где я?">📍 <span class="lbl">Где я?</span></button>
       <button class="btn" id="guideBtn" type="button" title="Памятка: что делать" aria-label="Памятка">📖 <span class="lbl">Памятка</span></button>
-      <button class="btn" id="keyBtn" type="button" title="Ключ Яндекс.Карт" aria-label="Ключ Яндекс.Карт">🔑</button>
       <button class="btn" id="soundBtn" type="button" title="Звук оповещений" aria-label="Звук оповещений">🔔 <span class="lbl">Звук</span></button>
     </div>
   </header>
@@ -359,9 +358,8 @@
       </div>
       <div class="map-placeholder" id="mapPlaceholder">
         <div style="font-size:1.75rem">🗺️</div>
-        <strong>Нужен ключ Яндекс.Карт</strong>
-        <p id="mapPlaceholderMsg">Ключ убран из кода приложения, чтобы его нельзя было украсть. Укажите ваш ключ один раз — он сохранится в браузере, либо положите его в файл <code>config.js</code>.</p>
-        <button class="btn btn-primary" id="openKeyFromMap">🔑 Указать ключ</button>
+        <strong>Карту сейчас загрузить не удалось</strong>
+        <p id="mapPlaceholderMsg">Обновите страницу чуть позже. Лента сообщений работает.</p>
       </div>
       <div class="legend">
         <span><i style="background:var(--high)"></i>Высокая</span>
@@ -483,30 +481,6 @@
     </div>
   </div>
 
-  <!-- Настройка ключа Яндекс.Карт -->
-  <div class="modal-bg" id="keyModal" role="dialog" aria-modal="true" aria-labelledby="keyModalTitle">
-    <div class="modal">
-      <div class="modal-head">
-        <h2 id="keyModalTitle">Ключ Яндекс.Карт</h2>
-        <button class="close-btn" type="button" data-close="keyModal" aria-label="Закрыть">✕</button>
-      </div>
-      <p class="hint">
-        Ключ больше не хранится в HTML-файле. Для публикации сайта задайте его в файле <code>config.js</code> (рядом с <code>index.html</code>) или введите здесь для проверки на своём устройстве.
-      </p>
-      <p class="hint">
-        В <a href="https://developer.tech.yandex.ru/" target="_blank" rel="noopener" style="color:var(--blue)">Кабинете разработчика Яндекса</a> обязательно включите ограничение ключа по <b>HTTP Referer</b> (укажите только ваш домен), чтобы ключом не пользовались посторонние.
-      </p>
-      <div class="field">
-        <label for="keyInput">API-ключ JavaScript API Яндекс.Карт</label>
-        <input id="keyInput" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off">
-      </div>
-      <div class="modal-row">
-        <button class="btn btn-primary" id="saveKeyBtn" type="button">Сохранить и загрузить карту</button>
-        <button class="btn btn-danger" id="clearKeyBtn" type="button">Очистить ключ</button>
-      </div>
-    </div>
-  </div>
-
   <script>
     const MAX_ITEMS = 40;
     const CENTER = [52.379, 32.197];
@@ -514,7 +488,6 @@
     const DEMO_BOUNDS = [[52.336, 32.178], [52.425, 32.430]];
     // В боевом режиме ставьте 20 * 60 * 1000 (20 мин). В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
     const ZONE_TTL_MS = 2 * 60 * 1000;
-    const KEY_STORAGE = 'klimovo_ymaps_key';
     const PLACES_STORAGE = 'klimovo_saved_places';
     const FONT_STORAGE = 'klimovo_font_scale';
     const SAVED_NEAR_M = 1500;
@@ -677,11 +650,6 @@
     }
     document.getElementById('guideBtn').onclick = () => openModal('guideModal');
     document.getElementById('openTermsLink').onclick = () => openModal('guideModal');
-    document.getElementById('keyBtn').onclick = () => {
-      document.getElementById('keyInput').value = readStorage(KEY_STORAGE) || '';
-      openModal('keyModal');
-    };
-    document.getElementById('openKeyFromMap').onclick = () => document.getElementById('keyBtn').click();
     document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => closeModal(b.dataset.close));
     document.querySelectorAll('.modal-bg').forEach(bg => {
       bg.addEventListener('click', e => { if (e.target === bg) closeModal(bg.id); });
@@ -695,17 +663,6 @@
         stopPlacing();
       }
     });
-
-    document.getElementById('saveKeyBtn').onclick = () => {
-      const val = document.getElementById('keyInput').value.trim();
-      if (!val) return;
-      writeStorage(KEY_STORAGE, val);
-      location.reload();
-    };
-    document.getElementById('clearKeyBtn').onclick = () => {
-      removeStorage(KEY_STORAGE);
-      location.reload();
-    };
 
     /* ---------- Состояние ---------- */
     const panel = document.getElementById('alerts');
@@ -768,9 +725,6 @@
     }
     function writeStorage(key, value) {
       try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
-    }
-    function removeStorage(key) {
-      try { localStorage.removeItem(key); } catch (e) {}
     }
 
     function loadPlaces() {
@@ -858,7 +812,7 @@
         return;
       }
       if (!map) {
-        alert('Сначала загрузите карту: укажите ключ Яндекс.Карт.');
+        alert('Карта ещё не загрузилась. Обновите страницу и попробуйте снова.');
         return;
       }
       closeModal('placesModal');
@@ -1370,11 +1324,13 @@
       tick();
     }
 
-    /* ---------- Динамическая загрузка Яндекс.Карт без ключа в коде ---------- */
+    /* ---------- Динамическая загрузка Яндекс.Карт из config.js ---------- */
+    const MAP_UNAVAILABLE_MSG = 'Карту сейчас загрузить не удалось. Обновите страницу чуть позже. Лента сообщений работает.';
+
     function getApiKey() {
       const fromConfig = window.KLIMOVO_CONFIG && window.KLIMOVO_CONFIG.yandexApiKey;
       if (fromConfig && !fromConfig.includes('ВСТАВЬТЕ')) return fromConfig.trim();
-      return (readStorage(KEY_STORAGE) || '').trim();
+      return '';
     }
 
     function showMapFailure(message) {
@@ -1387,9 +1343,7 @@
     function boot() {
       const key = getApiKey();
       if (!key) {
-        document.getElementById('mapPlaceholder').classList.add('show');
-        startDemo(); // Лента и статус работают даже без карты
-        updatePersonalStatus(false);
+        showMapFailure(MAP_UNAVAILABLE_MSG);
         return;
       }
       let settled = false;
@@ -1405,7 +1359,7 @@
           if (settled) return;
           settled = true;
           clearTimeout(failTimer);
-          showMapFailure('Не удалось загрузить Яндекс.Карты. Проверьте ключ и ограничения по домену.');
+          showMapFailure(MAP_UNAVAILABLE_MSG);
           return;
         }
         ymaps.ready(() => {
@@ -1420,7 +1374,7 @@
         if (settled) return;
         settled = true;
         clearTimeout(failTimer);
-        showMapFailure('Не удалось загрузить Яндекс.Карты. Проверьте ключ и ограничения по домену.');
+        showMapFailure(MAP_UNAVAILABLE_MSG);
       };
       document.head.appendChild(s);
     }
