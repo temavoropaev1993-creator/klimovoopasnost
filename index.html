@@ -361,6 +361,7 @@
     .type-badge.uav { background: rgba(77,163,255,.16); color: var(--badge-uav); border-color: rgba(77,163,255,.35); }
     .type-badge.ambush { background: rgba(255,213,74,.2); color: var(--badge-ambush); border-color: rgba(255,213,74,.55); }
     .type-badge.clear { background: rgba(67,196,99,.16); color: var(--badge-clear); border-color: rgba(67,196,99,.35); }
+    .type-badge.info { background: rgba(77,163,255,.14); color: var(--badge-uav); border-color: rgba(77,163,255,.35); }
     .alert.ambush { border-left-color: #ffd54a; box-shadow: inset 0 0 0 1px rgba(255,213,74,.35); }
     .ambush-pin {
       display: flex; align-items: center; gap: 4px; transform: translate(-12px, -30px);
@@ -577,7 +578,7 @@
         <div class="counter" id="counter">0</div>
       </div>
       <div class="note">
-        <span>Демо 27.12: сообщения Центра ЕДДС каждые 12 сек • в конце — отмена и «Отбой»</span>
+        <span id="feedNote">Демо 27.12: сообщения Центра ЕДДС каждые 12 сек • в конце — отмена и «Отбой»</span>
       </div>
       <div id="alerts"><div class="empty">Сообщений пока нет</div></div>
       <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. Первоисточник: <a href="https://max.ru/channel_eddsklim" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>. <a id="openTermsLink">Условия использования</a></div>
@@ -686,13 +687,17 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite">Ссылка скопирована</div>
 
+  <script src="./parser.js"></script>
   <script>
     const MAX_ITEMS = 40;
     const CENTER = [52.379, 32.197];
     // Климово, Сачковичи и дорога 15К-2302 в сторону Чернооково — чтобы все точки демо были на экране.
     const DEMO_BOUNDS = [[52.336, 32.178], [52.425, 32.430]];
-    // В боевом режиме ставьте 20 * 60 * 1000 (20 мин). В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
-    const ZONE_TTL_MS = 2 * 60 * 1000;
+    // В боевом режиме 20 мин. В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
+    let ZONE_TTL_MS = 2 * 60 * 1000;
+    const LIVE_ZONE_TTL_MS = 20 * 60 * 1000;
+    const LIVE_POLL_MS = 30 * 1000;
+    const LIVE_CACHE_KEY = 'klimovo_live_payload';
     const PLACES_STORAGE = 'klimovo_saved_places';
     const FONT_STORAGE = 'klimovo_font_scale';
     const THEME_STORAGE = 'klimovo_theme';
@@ -711,7 +716,8 @@
       fpv:    { id: 'fpv', label: 'FPV-дрон', icon: '🛸', moving: true },
       uav:    { id: 'uav', label: 'БПЛА', icon: '✈️', moving: true },
       ambush: { id: 'ambush', label: 'Ждун', icon: '⛔', moving: false },
-      clear:  { id: 'clear', label: 'Отбой', icon: '🟢', moving: false }
+      clear:  { id: 'clear', label: 'Отбой', icon: '🟢', moving: false },
+      info:   { id: 'info', label: 'Сводка', icon: 'ℹ️', moving: false }
     };
     // Дорога Климово → Чернооково (15К-2302), точки OSRM/OSM: [широта, долгота].
     const ROAD_SEGMENTS = {
@@ -739,6 +745,7 @@
       return /ждун/i.test(`${a.text || ''} ${a.place || ''}`);
     }
     function threatInfo(a) {
+      if (a.threatType === 'info' || a.kind === 'info') return THREAT_TYPES.info;
       if (a.allClear || a.level === 'low') return THREAT_TYPES.clear;
       if (isAmbushAlert(a)) return THREAT_TYPES.ambush;
       return THREAT_TYPES[a.threatType] || THREAT_TYPES.fpv;
@@ -746,8 +753,12 @@
     function roadPathFor(a) {
       if (Array.isArray(a.roadPath) && a.roadPath.length >= 2) return a.roadPath;
       if (a.roadId && ROAD_SEGMENTS[a.roadId]) return ROAD_SEGMENTS[a.roadId];
+      if (a.roadId && placesDb && Array.isArray(placesDb.roads)) {
+        const road = placesDb.roads.find(r => r.id === a.roadId);
+        if (road && Array.isArray(road.path) && road.path.length >= 2) return road.path;
+      }
       const hay = `${a.place || ''} ${a.text || ''}`.toLowerCase();
-      if (hay.includes('чернооково')) return ROAD_SEGMENTS['klimovo-chernookovo'];
+      if (hay.includes('чернооково') || hay.includes('черноооково')) return ROAD_SEGMENTS['klimovo-chernookovo'];
       return null;
     }
     function formatSitTime(ms) {
@@ -825,6 +836,12 @@
     let feedMode = 'demo';
     let feedLog = [];
     let skipDemo = false;
+    let placesDb = null;
+    let livePollTimer = null;
+    let liveFetchInFlight = false;
+    let liveKnownIds = new Set();
+    let liveReady = false;
+    let liveWarning = '';
     function formatAge(ms) {
       if (ms < 45000) return 'только что';
       const min = Math.max(1, Math.round(ms / 60000));
@@ -850,6 +867,9 @@
         freshnessEl.textContent = 'Нет связи · данные могли устареть';
       } else if (stale) {
         freshnessEl.textContent = 'Данные старше 10 мин — проверьте канал ЕДДС';
+      } else if (liveWarning) {
+        freshnessEl.classList.add('warn');
+        freshnessEl.textContent = liveWarning;
       } else if (!lastUpdatedAt) {
         freshnessEl.textContent = feedMode === 'demo' ? 'Демо-лента · ожидание сообщений' : 'Ожидание обновления';
       } else {
@@ -1668,7 +1688,7 @@
       div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}`;
       div.innerHTML = `
         <div class="alert-top">
-          <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : LEVEL_NAME[a.level]}</span>
+          <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
           ${ttlLabel ? `<span class="ttl-chip">${ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
@@ -1701,9 +1721,9 @@
       while (panel.children.length > MAX_ITEMS) panel.lastChild.remove();
 
       feedLog.unshift({
-        level: a.level, threatType: a.threatType, place: a.place, text: a.text,
+        level: a.level, threatType: a.threatType, kind: a.kind, place: a.place, text: a.text,
         time: a.time, source: a.source, url: a.url, allClear: !!a.allClear,
-        urgent: !!a.urgent, lat: a.lat, lon: a.lon
+        urgent: !!a.urgent, lat: a.lat, lon: a.lon, id: a.id
       });
       feedLog = feedLog.slice(0, MAX_ITEMS);
       persistFeedSnapshot();
@@ -1736,6 +1756,227 @@
       tick();
     }
 
+    function getFeedUrl() {
+      const raw = window.KLIMOVO_CONFIG && window.KLIMOVO_CONFIG.feedUrl;
+      return raw && String(raw).trim() ? String(raw).trim() : '';
+    }
+
+    function startFeed() {
+      if (getFeedUrl()) startLiveFeed();
+      else startDemo();
+    }
+
+    async function loadPlacesDb() {
+      if (placesDb) return placesDb;
+      try {
+        const res = await fetch('./data/klimovo-places.json', { cache: 'no-cache' });
+        if (!res.ok) throw new Error('places http ' + res.status);
+        placesDb = await res.json();
+      } catch (e) {
+        placesDb = { center: { id: 'klimovo', name: 'рп. Климово', lat: CENTER[0], lon: CENTER[1] }, places: [], roads: [] };
+      }
+      return placesDb;
+    }
+
+    function liveAlertFromZone(z) {
+      return {
+        id: z.id,
+        lat: z.lat,
+        lon: z.lon,
+        level: z.level || 'high',
+        threatType: z.threatType || z.kind,
+        kind: z.kind,
+        place: z.place,
+        text: z.text,
+        time: z.createdAt ? new Date(z.createdAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : nowTime(),
+        source: 'Центр ЕДДС',
+        url: z.url,
+        roadId: z.roadId,
+        roadPath: z.roadPath,
+        createdAt: z.createdAt
+      };
+    }
+
+    function clearLiveZones() {
+      [...activeZones].forEach(z => removeZone(z, 'обновление ленты'));
+    }
+
+    function drawLiveZone(z, isNew) {
+      const a = liveAlertFromZone(z);
+      const ambush = isAmbushAlert(a);
+      const path = ambush ? roadPathFor(a) : null;
+      const radius = ambush ? 500 : (a.level === 'high' ? 600 : 450);
+      let circle = null, line = null, lineOutline = null, marker = null;
+      const balloon = balloonHtml(a);
+      if (map && ambush) {
+        if (!ambushLayout && window.ymaps) {
+          ambushLayout = ymaps.templateLayoutFactory.createClass(
+            '<div class="ambush-pin"><span class="ambush-pin-mark">⛔</span><span class="ambush-pin-name">Ждун</span></div>'
+          );
+        }
+        if (path) {
+          lineOutline = new ymaps.Polyline(path, { balloonContent: balloon }, {
+            strokeColor: '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
+          });
+          line = new ymaps.Polyline(path, { balloonContent: balloon }, {
+            strokeColor: '#ffe14a', strokeWidth: 6, strokeOpacity: 1,
+            strokeStyle: 'dash', zIndex: 640
+          });
+          map.geoObjects.add(lineOutline);
+          map.geoObjects.add(line);
+        } else {
+          circle = new ymaps.Circle(
+            [[a.lat, a.lon], radius],
+            { balloonContent: balloon },
+            {
+              strokeColor: '#ffe14a', strokeWidth: 4, strokeStyle: 'dash',
+              fillColor: 'rgba(255,213,74,0.18)'
+            }
+          );
+          map.geoObjects.add(circle);
+        }
+        const markAt = path ? path[Math.floor(path.length / 2)] : [a.lat, a.lon];
+        marker = new ymaps.Placemark(markAt, { balloonContent: balloon }, {
+          iconLayout: ambushLayout,
+          iconShape: { type: 'Rectangle', coordinates: [[-12, -30], [92, 4]] },
+          zIndex: 720
+        });
+        map.geoObjects.add(marker);
+        a.lat = markAt[0];
+        a.lon = markAt[1];
+      } else if (map) {
+        circle = new ymaps.Circle(
+          [[a.lat, a.lon], radius],
+          { balloonContent: balloon },
+          { strokeColor: colors[a.level].stroke, strokeWidth: 2, fillColor: colors[a.level].fill }
+        );
+        map.geoObjects.add(circle);
+      }
+      const startedAt = Date.parse(z.createdAt) || Date.now();
+      const untilClear = ambush;
+      const expiresAt = untilClear ? Number.POSITIVE_INFINITY : startedAt + ZONE_TTL_MS;
+      if (!untilClear && expiresAt <= Date.now()) {
+        removeZoneObjects({ circle, line, lineOutline, marker });
+        return;
+      }
+      activeZones.push({
+        id: nextId++, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place,
+        circle, line, lineOutline, marker, card: null, ttlEl: null, expiresAt, startedAt,
+        untilClear, path, threatType: ambush ? 'ambush' : a.threatType
+      });
+      if (isNew && (a.level === 'high' || a.level === 'medium')) playAlertSound();
+    }
+
+    function renderLiveCards(feedItems, announceNew) {
+      const empty = panel.querySelector('.empty');
+      if (empty) empty.remove();
+      const incomingIds = new Set((feedItems || []).map(item => String(item.id || item.createdAt || item.text)));
+      const hadCards = liveKnownIds.size > 0;
+      panel.innerHTML = '';
+      feedLog = [];
+      total = 0;
+      (feedItems || []).slice().reverse().forEach(item => {
+        const isNew = announceNew && hadCards && !liveKnownIds.has(String(item.id || item.createdAt || item.text));
+        addCard({
+          id: item.id,
+          level: item.level || (item.allClear || item.kind === 'info' ? 'low' : 'high'),
+          threatType: item.threatType,
+          kind: item.kind,
+          place: item.place,
+          text: item.text,
+          time: item.time || nowTime(),
+          source: item.source || 'Центр ЕДДС',
+          url: item.url,
+          allClear: !!item.allClear,
+          lat: item.lat,
+          lon: item.lon
+        }, isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, null);
+      });
+      if (!(feedItems || []).length) {
+        panel.innerHTML = '<div class="empty">Сообщений пока нет</div>';
+      }
+      liveKnownIds = incomingIds;
+    }
+
+    function applyLiveState(payload, parsed, opts) {
+      const announceNew = !!(opts && opts.announceNew);
+      const newThreat = announceNew && liveReady && (parsed.active || []).some(z => !liveKnownIds.has(String(z.id)));
+      clearLiveZones();
+      (parsed.active || []).forEach(z => drawLiveZone(z, newThreat && !liveKnownIds.has(String(z.id))));
+      renderLiveCards(parsed.feedItems || [], announceNew);
+      recomputeOverallStatus();
+      const ts = payload && payload.fetchedAt ? payload.fetchedAt : Date.now();
+      markFeedUpdated(ts, 'live');
+      liveReady = true;
+      if (parsed.allClear) fitDemoBounds(300);
+    }
+
+    function restoreLiveCache() {
+      try {
+        const cached = JSON.parse(readStorage(LIVE_CACHE_KEY) || 'null');
+        if (!cached || !cached.payload || !window.KlimovoParser) return false;
+        const parsed = KlimovoParser.parseFeed(cached.payload, placesDb);
+        liveWarning = 'Показаны последние сохранённые сообщения · нет свежего ответа ленты';
+        applyLiveState(cached.payload, parsed, { announceNew: false });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function pollLiveFeed() {
+      const feedUrl = getFeedUrl();
+      if (!feedUrl || liveFetchInFlight) return;
+      if (document.hidden) return;
+      liveFetchInFlight = true;
+      try {
+        await loadPlacesDb();
+        const res = await fetch(feedUrl, { cache: 'no-store' });
+        if (!res.ok) throw new Error('feed http ' + res.status);
+        const payload = await res.json();
+        if (!payload || payload.ok === false || !Array.isArray(payload.posts)) {
+          throw new Error(payload && payload.error ? payload.error : 'bad feed payload');
+        }
+        if (!window.KlimovoParser) throw new Error('parser unavailable');
+        const parsed = KlimovoParser.parseFeed(payload, placesDb);
+        writeStorage(LIVE_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), payload }));
+        liveWarning = payload.stale ? 'Канал MAX отвечает с задержкой · показан кэш прокси' : '';
+        applyLiveState(payload, parsed, { announceNew: liveReady });
+      } catch (e) {
+        liveWarning = lastUpdatedAt
+          ? 'Живая лента временно недоступна · показаны последние полученные сообщения'
+          : 'Не удалось получить живую ленту ЕДДС. Проверьте адрес прокси.';
+        if (!liveReady) restoreLiveCache();
+        renderFreshness();
+      } finally {
+        liveFetchInFlight = false;
+      }
+    }
+
+    function startLiveFeed() {
+      if (demoStarted && feedMode === 'live' && livePollTimer) return;
+      demoStarted = true;
+      skipDemo = true;
+      feedMode = 'live';
+      ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
+      const note = document.getElementById('feedNote');
+      if (note) note.textContent = 'Живая лента Центра ЕДДС · обновление каждые 30 сек';
+      recomputeOverallStatus();
+      fitDemoBounds(0);
+      loadPlacesDb().then(() => {
+        restoreLiveCache();
+        pollLiveFeed();
+      });
+      if (livePollTimer) clearInterval(livePollTimer);
+      livePollTimer = setInterval(() => {
+        if (!document.hidden) pollLiveFeed();
+      }, LIVE_POLL_MS);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) pollLiveFeed();
+      });
+      window.addEventListener('online', () => pollLiveFeed());
+    }
+
     /* ---------- Динамическая загрузка Яндекс.Карт из config.js ---------- */
     const MAP_UNAVAILABLE_MSG = 'Обновите страницу чуть позже. Лента сообщений работает.';
 
@@ -1748,7 +1989,7 @@
     function showMapFailure(message) {
       document.getElementById('mapPlaceholderMsg').textContent = message;
       document.getElementById('mapPlaceholder').classList.add('show');
-      startDemo();
+      startFeed();
       updatePersonalStatus(false);
     }
 
@@ -1853,7 +2094,7 @@
       if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', onViewportChange);
       }
-      startDemo();
+      startFeed();
       updatePersonalStatus(false);
     }
 
