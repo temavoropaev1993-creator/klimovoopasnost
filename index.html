@@ -5,10 +5,62 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#0f1115">
   <title>Опасность в Климово — Яндекс.Карты</title>
+  <meta name="description" content="Карта оповещений Климово и района: активные зоны угроз (FPV, БПЛА, «Ждуны» на дорогах), «Мои точки» и лента сообщений ЕДДС.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:site_name" content="Карта оповещений — Климово">
+  <meta property="og:title" content="Карта оповещений — Климово и район">
+  <meta property="og:description" content="Активные зоны угроз (FPV, БПЛА, «Ждуны» на дорогах), «Мои точки», памятка безопасности и лента ЕДДС.">
+  <meta property="og:url" content="https://klimovo.sourcecraft.site/klimovoopasnost/">
+  <meta property="og:image" content="https://klimovo.sourcecraft.site/klimovoopasnost/icons/og-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Карта оповещений — Климово и район">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Карта оповещений — Климово и район">
+  <meta name="twitter:description" content="Активные зоны угроз (FPV, БПЛА, «Ждуны» на дорогах), «Мои точки», памятка безопасности и лента ЕДДС.">
+  <meta name="twitter:image" content="https://klimovo.sourcecraft.site/klimovoopasnost/icons/og-preview.png">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
   <script src="./config.js" onerror="void 0"></script>
+  <!-- Yandex.Metrika counter -->
+  <script type="text/javascript">
+    try {
+      (function(m,e,t,r,i,k,a){
+        m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+        m[i].l=1*new Date();
+        for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+        k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r;
+        if (a && a.parentNode) a.parentNode.insertBefore(k,a);
+        else (e.head || e.documentElement).appendChild(k);
+      })(window, document, 'script', 'https://mc.yandex.ru/metrika/tag.js?id=116126095', 'ym');
+
+      ym(116126095, 'init', {
+        clickmap: true,
+        trackLinks: true,
+        accurateTrackBounce: true
+      });
+    } catch (e) {}
+
+    try {
+      var klimovoYm = function() {
+        try {
+          if (typeof ym === 'function') ym.apply(null, arguments);
+        } catch (err) {}
+      };
+      var isStandalone = false;
+      try {
+        isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+      } catch (err) {}
+      klimovoYm(116126095, 'params', { launch_mode: isStandalone ? 'standalone' : 'browser' });
+      if (isStandalone) klimovoYm(116126095, 'reachGoal', 'pwa_standalone_open');
+      window.addEventListener('appinstalled', function() {
+        klimovoYm(116126095, 'reachGoal', 'pwa_installed');
+      });
+    } catch (e) {}
+  </script>
+  <!-- /Yandex.Metrika counter -->
   <script>
     try {
       const savedScale = localStorage.getItem('klimovo_font_scale');
@@ -466,6 +518,7 @@
   </style>
 </head>
 <body>
+  <noscript><div><img src="https://mc.yandex.ru/watch/116126095" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
   <header>
     <div class="brand">
       <div class="brand-icon">⚠️</div>
