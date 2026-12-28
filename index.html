@@ -14,6 +14,7 @@
       const savedScale = localStorage.getItem('klimovo_font_scale');
       if (savedScale === '1.25' || savedScale === '1.5') {
         document.documentElement.style.setProperty('--ui-scale', savedScale);
+        document.documentElement.dataset.font = savedScale === '1.5' ? 'xlarge' : 'large';
       }
     } catch (e) {}
     try {
@@ -73,10 +74,10 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; height: 100dvh; max-width: 100%; }
-    html { font-size: calc(16px * var(--ui-scale)); }
+    html { font-size: 16px; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 0.875rem;
+      font-size: 14px;
       background: var(--bg); color: var(--text);
       display: flex; flex-direction: column; overflow: hidden;
     }
@@ -90,16 +91,16 @@
     .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .brand-icon {
       width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
-      display: grid; place-items: center; font-size: 1rem;
+      display: grid; place-items: center; font-size: 16px;
       background: linear-gradient(135deg, #ff4d4f, #b71c1c);
     }
-    .brand-title { font-weight: 700; font-size: 0.9375rem; line-height: 1.1; white-space: nowrap; }
-    .brand-sub { font-size: 0.6875rem; color: var(--muted); }
+    .brand-title { font-weight: 700; font-size: 15px; line-height: 1.1; white-space: nowrap; }
+    .brand-sub { font-size: 11px; color: var(--muted); }
     .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       background: var(--card2); color: var(--text); border: 1px solid var(--line);
-      padding: 7px 10px; border-radius: 10px; font-size: 0.75rem; font-weight: 600;
+      padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 600;
       cursor: pointer; white-space: nowrap;
       min-height: 40px; min-width: 40px;
     }
@@ -113,10 +114,10 @@
     .font-btn { font-weight: 800; letter-spacing: .2px; }
     @media (max-width: 560px) {
       header { padding: 8px 10px; gap: 6px; }
-      .brand-icon { width: 28px; height: 28px; font-size: 0.9rem; }
+      .brand-icon { width: 28px; height: 28px; font-size: 14px; }
       .actions { gap: 4px; max-width: 100%; }
       .btn .lbl { display: none; }
-      .btn { padding: 6px 8px; font-size: 0.875rem; min-height: 40px; min-width: 40px; }
+      .btn { padding: 6px 8px; font-size: 14px; min-height: 40px; min-width: 40px; }
       .brand-sub { display: none; }
       .theme-btn .lbl { display: none; }
     }
@@ -126,7 +127,7 @@
     .status {
       display: flex; align-items: center; justify-content: center; gap: 9px;
       padding: 9px 12px; border-radius: var(--radius);
-      font-weight: 700; font-size: 0.8125rem; letter-spacing: .3px; text-align: center;
+      font-weight: 700; font-size: 13px; letter-spacing: .3px; text-align: center;
       background: rgba(255,77,79,.12); color: var(--high); border: 1px solid rgba(255,77,79,.35);
     }
     .status.medium { background: rgba(255,167,38,.12); color: var(--medium); border-color: rgba(255,167,38,.35); }
@@ -141,7 +142,7 @@
 
     .geo-bar {
       display: none; flex-direction: column; align-items: stretch; gap: 4px;
-      padding: 8px 12px; border-radius: 11px; font-size: 0.75rem; font-weight: 600;
+      padding: 8px 12px; border-radius: 11px; font-size: 12px; font-weight: 600;
       background: var(--card); border: 1px solid var(--line); color: var(--text);
     }
     .geo-bar.show { display: flex; }
@@ -153,7 +154,7 @@
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
     .freshness {
-      flex: 1; min-width: 0; font-size: 0.6875rem; font-weight: 700; line-height: 1.3;
+      flex: 1; min-width: 0; font-size: 11px; font-weight: 700; line-height: 1.3;
       color: var(--muted); background: var(--fresh-bg); border: 1px solid var(--line);
       border-radius: 10px; padding: 6px 9px;
     }
@@ -163,7 +164,7 @@
     .freshness.offline {
       color: var(--high); border-color: rgba(255,77,79,.4); background: rgba(255,77,79,.12);
     }
-    .theme-btn { min-width: 40px; padding: 6px 8px; font-size: 0.6875rem; }
+    .theme-btn { min-width: 40px; padding: 6px 8px; font-size: 11px; }
     .status.untrusted.safe {
       outline: 2px dashed var(--medium); outline-offset: 1px;
     }
@@ -177,17 +178,56 @@
     }
     .map-wrap.placing { outline: 2px solid var(--gold); outline-offset: -2px; cursor: crosshair; }
     #map { width: 100%; height: 100%; }
+    .map-expand-btn {
+      position: absolute; right: 8px; top: 48px; bottom: auto; z-index: 20;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      width: 40px; height: 40px; min-width: 40px; min-height: 40px;
+      padding: 0; border-radius: 11px; cursor: pointer;
+      font-size: 16px; font-weight: 800; line-height: 1;
+      background: rgba(12,14,18,.92); color: #fff;
+      border: 1px solid rgba(255,255,255,.55);
+      box-shadow: 0 2px 10px rgba(0,0,0,.4);
+    }
+    html[data-theme="light"] .map-expand-btn {
+      background: #ffffff; color: #12151c;
+      border: 1px solid #12151c;
+      box-shadow: 0 2px 10px rgba(18,21,28,.22);
+    }
+    .map-expand-btn:active { transform: scale(.97); }
+    .map-expand-btn .map-expand-lbl { display: none; font-size: 15px; }
+    .map-wrap.expanded {
+      position: fixed; inset: 0; z-index: 90;
+      width: 100%; height: 100%; height: 100dvh;
+      min-height: 0; max-height: none;
+      border-radius: 0; border: 0;
+      animation: mapExpandIn .22s ease;
+    }
+    @keyframes mapExpandIn {
+      from { opacity: .78; }
+      to { opacity: 1; }
+    }
+    .map-wrap.expanded .map-expand-btn {
+      top: max(10px, env(safe-area-inset-top));
+      left: 50%; right: auto; bottom: auto;
+      transform: translateX(-50%);
+      width: auto; min-width: 148px; height: 48px; min-height: 48px;
+      padding: 0 16px; border-radius: 12px;
+    }
+    .map-wrap.expanded .map-expand-btn:active { transform: translateX(-50%) scale(.97); }
+    .map-wrap.expanded .map-expand-btn .map-expand-lbl { display: inline; }
+    .map-wrap.expanded .legend { bottom: 22px; }
+    body.map-expanded { overflow: hidden; }
     .map-placeholder {
       position: absolute; inset: 0; z-index: 15; display: none;
       flex-direction: column; align-items: center; justify-content: center; gap: 10px;
       padding: 18px; text-align: center; background: var(--placeholder-bg);
     }
     .map-placeholder.show { display: flex; }
-    .map-placeholder p { font-size: 0.8125rem; color: var(--muted); max-width: 320px; line-height: 1.4; }
+    .map-placeholder p { font-size: 13px; color: var(--muted); max-width: 320px; line-height: 1.4; }
     .legend {
-      position: absolute; left: 8px; bottom: 8px; z-index: 10;
+      position: absolute; left: 8px; bottom: 22px; z-index: 10;
       display: flex; flex-wrap: wrap; gap: 8px; padding: 5px 9px; border-radius: 9px;
-      background: var(--legend-bg); font-size: 0.6875rem; color: var(--text);
+      background: var(--legend-bg); font-size: 11px; color: var(--text);
       backdrop-filter: blur(4px); max-width: calc(100% - 16px);
     }
     .legend span { display: flex; align-items: center; gap: 4px; }
@@ -197,7 +237,7 @@
       align-items: center; justify-content: space-between; gap: 8px;
       padding: 8px 10px; border-radius: 10px;
       background: var(--place-banner-bg); border: 1px solid var(--gold); color: var(--place-banner-fg);
-      font-size: 0.75rem; font-weight: 700;
+      font-size: 12px; font-weight: 700;
     }
     .place-banner.show { display: flex; }
     .saved-pin {
@@ -373,25 +413,21 @@
       .map-wrap { height: auto; flex: 1.3; }
       .feed { flex: 1; max-width: 460px; }
     }
-    html[data-font="xlarge"] .legend { font-size: 0.75rem; }
     @media (max-width: 899px) {
       .bars { padding: 6px 10px 0; gap: 4px; }
       .status { padding: 7px 10px; }
       main { gap: 6px; padding: 6px 10px 8px; }
       .map-wrap {
-        height: clamp(112px, 26vh, 220px);
-        min-height: 104px;
-        max-height: 28vh;
-        flex: 0 1 auto;
+        height: clamp(148px, 28vh, 240px);
+        min-height: 140px;
+        max-height: 32vh;
+        flex: 0 0 auto;
       }
-      html[data-font="large"] .map-wrap {
-        height: clamp(104px, 22vh, 188px);
-        max-height: 24vh;
-      }
-      html[data-font="xlarge"] .map-wrap {
-        height: clamp(96px, 18vh, 156px);
-        min-height: 96px;
-        max-height: 20vh;
+      .map-wrap.expanded {
+        height: 100%;
+        height: 100dvh;
+        min-height: 0;
+        max-height: none;
       }
       .feed { min-height: 38%; }
       .feed-head { padding: 8px 12px; }
@@ -402,6 +438,31 @@
       .legend { font-size: 10px; padding: 3px 7px; gap: 6px; }
       #alerts { padding: 8px; }
     }
+
+    /* «Аа» масштабирует только ленту и читаемые модалки */
+    .feed-title { font-size: calc(15px * var(--ui-scale)); }
+    .counter { font-size: calc(12px * var(--ui-scale)); }
+    .note { font-size: calc(11px * var(--ui-scale)); }
+    .badge, .type-badge { font-size: calc(10px * var(--ui-scale)); }
+    .ttl-chip { font-size: calc(11px * var(--ui-scale)); }
+    .place, .text, .empty { font-size: calc(14px * var(--ui-scale)); }
+    .meta { font-size: calc(12px * var(--ui-scale)); }
+    .disclaimer, .disclaimer a { font-size: 10px; }
+    #guideModal .modal-head h2,
+    #placesModal .modal-head h2 { font-size: calc(17px * var(--ui-scale)); }
+    #guideModal .close-btn,
+    #placesModal .close-btn { font-size: calc(16px * var(--ui-scale)); }
+    #guideModal .guide-card h3,
+    #guideModal .sos-link { font-size: calc(14px * var(--ui-scale)); }
+    #guideModal .guide-card ul { font-size: calc(13px * var(--ui-scale)); }
+    #guideModal .hint,
+    #placesModal .hint,
+    #placesModal .field label { font-size: calc(12px * var(--ui-scale)); }
+    #placesModal .field input { font-size: calc(13px * var(--ui-scale)); }
+    #placesModal .btn { font-size: calc(12px * var(--ui-scale)); }
+    #placesModal .place-item-name { font-size: calc(14px * var(--ui-scale)); }
+    #placesModal .place-item-meta { font-size: calc(11px * var(--ui-scale)); }
+    #placesModal .empty-places { font-size: calc(13px * var(--ui-scale)); }
   </style>
 </head>
 <body>
@@ -451,6 +512,10 @@
         <span>⛔ Ждун</span>
         <span>⭐ точка</span>
       </div>
+      <button class="map-expand-btn" id="mapExpandBtn" type="button" aria-expanded="false" aria-label="Развернуть карту" title="Развернуть карту">
+        <span class="map-expand-icon" aria-hidden="true">⛶</span>
+        <span class="map-expand-lbl">Свернуть</span>
+      </button>
     </div>
 
     <section class="feed">
@@ -877,6 +942,9 @@
       if (document.querySelector('.modal-bg.open')) {
         e.preventDefault();
         closeOpenModals();
+      } else if (document.getElementById('mapWrap').classList.contains('expanded')) {
+        e.preventDefault();
+        setMapExpanded(false);
       } else if (placingName) {
         stopPlacing();
       }
@@ -891,6 +959,7 @@
     const geoBar = document.getElementById('geoBar');
     const geoText = document.getElementById('geoText');
     const mapWrap = document.getElementById('mapWrap');
+    const mapExpandBtn = document.getElementById('mapExpandBtn');
     const placeBanner = document.getElementById('placeBanner');
     const placeBannerText = document.getElementById('placeBannerText');
     const placeNameInput = document.getElementById('placeNameInput');
@@ -988,6 +1057,31 @@
       if (!map || !map.container || typeof map.container.fitToViewport !== 'function') return;
       try { map.container.fitToViewport(); } catch (e) {}
     }
+    function scheduleMapFit(keepCenter) {
+      const center = keepCenter && map ? map.getCenter() : null;
+      const zoom = keepCenter && map ? map.getZoom() : null;
+      const apply = () => {
+        fitMapViewport();
+        if (keepCenter && map && center && zoom != null) {
+          try { map.setCenter(center, zoom, { duration: 0 }); } catch (e) {}
+        }
+      };
+      requestAnimationFrame(apply);
+      setTimeout(apply, 80);
+      setTimeout(apply, 260);
+      setTimeout(apply, 520);
+    }
+    function setMapExpanded(next) {
+      const expanded = !!next;
+      mapWrap.classList.toggle('expanded', expanded);
+      document.body.classList.toggle('map-expanded', expanded);
+      mapExpandBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      mapExpandBtn.setAttribute('aria-label', expanded ? 'Свернуть карту' : 'Развернуть карту');
+      mapExpandBtn.title = expanded ? 'Свернуть карту' : 'Развернуть карту';
+      mapExpandBtn.querySelector('.map-expand-icon').textContent = expanded ? '✕' : '⛶';
+      scheduleMapFit(true);
+    }
+    mapExpandBtn.onclick = () => setMapExpanded(!mapWrap.classList.contains('expanded'));
 
     function distanceToSegmentMeters(p, a, b) {
       const lat0 = ((a[0] + b[0] + p[0]) / 3) * Math.PI / 180;
@@ -1661,7 +1755,7 @@
         center: CENTER,
         zoom: 12,
         type: 'yandex#hybrid',
-        controls: ['zoomControl', 'typeSelector', 'fullscreenControl']
+        controls: ['zoomControl', 'typeSelector']
       }, { suppressMapOpenBlock: true });
 
       map.geoObjects.add(new ymaps.Placemark(CENTER,
@@ -1698,11 +1792,14 @@
       });
 
       renderSavedPlacesOnMap();
-      const onViewportChange = () => fitMapViewport();
+      const onViewportChange = () => scheduleMapFit(false);
       window.addEventListener('resize', onViewportChange);
       window.addEventListener('orientationchange', () => {
         setTimeout(onViewportChange, 250);
       });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', onViewportChange);
+      }
       startDemo();
       updatePersonalStatus(false);
     }
