@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#0f1115">
   <title>Опасность в Климово — Яндекс.Карты</title>
-  <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23b71c1c'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-size='18' fill='%23fff'%3E!%3C/text%3E%3C/svg%3E">
-  <script src="config.js" onerror="void 0"></script>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <script src="./config.js" onerror="void 0"></script>
   <script>
     try {
       const savedScale = localStorage.getItem('klimovo_font_scale');
@@ -15,14 +16,60 @@
         document.documentElement.style.setProperty('--ui-scale', savedScale);
       }
     } catch (e) {}
+    try {
+      const pref = localStorage.getItem('klimovo_theme') || 'auto';
+      const light = pref === 'light' || (pref !== 'dark' && window.matchMedia('(prefers-color-scheme: light)').matches);
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      document.documentElement.dataset.themePref = (pref === 'light' || pref === 'dark') ? pref : 'auto';
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) themeMeta.setAttribute('content', light ? '#eef2f6' : '#0f1115');
+    } catch (e) {
+      document.documentElement.dataset.theme = 'dark';
+    }
   </script>
   <style>
-    :root {
+    :root, html[data-theme="dark"] {
       --bg: #0f1115; --card: #181b22; --card2: #1f232c; --line: #2a2f3a;
       --text: #e8eaf0; --muted: #8b92a3;
       --high: #ff4d4f; --medium: #ffa726; --low: #43c463; --blue: #4da3ff;
       --gold: #ffd54a; --radius: 14px;
       --ui-scale: 1;
+      --map-bg: #14171e;
+      --hover: #252a35;
+      --body-text: #d5d9e2;
+      --geo-in: #ffd4d4; --geo-near: #ffe4bc; --geo-ok: #c7f3d1;
+      --badge-fpv: #ffb3b4; --badge-uav: #b9dcff; --badge-ambush: #ffe9a0; --badge-clear: #c7f3d1;
+      --type-bg: rgba(255,255,255,.08); --type-fg: #f2f4f8; --type-line: rgba(255,255,255,.12);
+      --chip-bg: rgba(255,255,255,.05);
+      --legend-bg: rgba(15,17,21,.82);
+      --placeholder-bg: rgba(15,17,21,.94);
+      --disclaimer-bg: rgba(0,0,0,.18);
+      --overlay: rgba(0,0,0,.68);
+      --place-banner-bg: rgba(20,16,4,.92); --place-banner-fg: #fff4c2;
+      --fresh-bg: rgba(255,255,255,.04);
+      --toast-bg: #1f232c; --toast-fg: #e8eaf0;
+      color-scheme: dark;
+    }
+    html[data-theme="light"] {
+      --bg: #e8edf2; --card: #ffffff; --card2: #f4f7fa; --line: #b7c0cc;
+      --text: #12151c; --muted: #3d4654;
+      --high: #b71c1c; --medium: #9a5b00; --low: #146c2e; --blue: #0b57b5;
+      --gold: #7a5b00;
+      --map-bg: #d9e0e8;
+      --hover: #e7edf3;
+      --body-text: #1b2130;
+      --geo-in: #7f1212; --geo-near: #7a4a00; --geo-ok: #0f5a28;
+      --badge-fpv: #8f1414; --badge-uav: #0b4f9c; --badge-ambush: #6d5200; --badge-clear: #0f5a28;
+      --type-bg: rgba(18,21,28,.06); --type-fg: #12151c; --type-line: rgba(18,21,28,.16);
+      --chip-bg: rgba(18,21,28,.06);
+      --legend-bg: rgba(255,255,255,.92);
+      --placeholder-bg: rgba(238,242,246,.96);
+      --disclaimer-bg: rgba(18,21,28,.06);
+      --overlay: rgba(18,21,28,.45);
+      --place-banner-bg: #fff6d6; --place-banner-fg: #5c4700;
+      --fresh-bg: rgba(18,21,28,.05);
+      --toast-bg: #12151c; --toast-fg: #ffffff;
+      color-scheme: light;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; height: 100dvh; max-width: 100%; }
@@ -60,7 +107,8 @@
     .btn.off { color: var(--muted); }
     .btn.active { border-color: var(--blue); color: var(--blue); background: rgba(77,163,255,.12); }
     .btn.gold { border-color: rgba(255,213,74,.45); color: var(--gold); }
-    .btn-primary { background: var(--blue); color: #08121f; border-color: transparent; }
+    .btn-primary { background: var(--blue); color: #fff; border-color: transparent; }
+    html[data-theme="dark"] .btn-primary { color: #08121f; }
     .btn-danger { background: rgba(255,77,79,.15); color: var(--high); border-color: rgba(255,77,79,.35); }
     .font-btn { font-weight: 800; letter-spacing: .2px; }
     @media (max-width: 560px) {
@@ -70,6 +118,7 @@
       .btn .lbl { display: none; }
       .btn { padding: 6px 8px; font-size: 0.875rem; min-height: 40px; min-width: 40px; }
       .brand-sub { display: none; }
+      .theme-btn .lbl { display: none; }
     }
 
     /* ---------- Статус и гео-полоса ---------- */
@@ -96,31 +145,49 @@
       background: var(--card); border: 1px solid var(--line); color: var(--text);
     }
     .geo-bar.show { display: flex; }
-    .geo-bar.in-zone { background: rgba(255,77,79,.18); border-color: var(--high); color: #ffd4d4; }
-    .geo-bar.near { background: rgba(255,167,38,.16); border-color: var(--medium); color: #ffe4bc; }
-    .geo-bar.ok { background: rgba(67,196,99,.12); border-color: rgba(67,196,99,.35); color: #c7f3d1; }
+    .geo-bar.in-zone { background: rgba(255,77,79,.18); border-color: var(--high); color: var(--geo-in); }
+    .geo-bar.near { background: rgba(255,167,38,.16); border-color: var(--medium); color: var(--geo-near); }
+    .geo-bar.ok { background: rgba(67,196,99,.12); border-color: rgba(67,196,99,.35); color: var(--geo-ok); }
     .geo-line { line-height: 1.35; }
+    .fresh-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .freshness {
+      flex: 1; min-width: 0; font-size: 0.6875rem; font-weight: 700; line-height: 1.3;
+      color: var(--muted); background: var(--fresh-bg); border: 1px solid var(--line);
+      border-radius: 10px; padding: 6px 9px;
+    }
+    .freshness.warn {
+      color: var(--medium); border-color: rgba(255,167,38,.45); background: rgba(255,167,38,.12);
+    }
+    .freshness.offline {
+      color: var(--high); border-color: rgba(255,77,79,.4); background: rgba(255,77,79,.12);
+    }
+    .theme-btn { min-width: 40px; padding: 6px 8px; font-size: 0.6875rem; }
+    .status.untrusted.safe {
+      outline: 2px dashed var(--medium); outline-offset: 1px;
+    }
 
     /* ---------- Основная область ---------- */
     main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 12px; }
     .map-wrap {
       height: 36vh; min-height: 160px; flex: 0 1 auto; position: relative;
       border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
-      background: #14171e;
+      background: var(--map-bg);
     }
     .map-wrap.placing { outline: 2px solid var(--gold); outline-offset: -2px; cursor: crosshair; }
     #map { width: 100%; height: 100%; }
     .map-placeholder {
       position: absolute; inset: 0; z-index: 15; display: none;
       flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-      padding: 18px; text-align: center; background: rgba(15,17,21,.94);
+      padding: 18px; text-align: center; background: var(--placeholder-bg);
     }
     .map-placeholder.show { display: flex; }
     .map-placeholder p { font-size: 0.8125rem; color: var(--muted); max-width: 320px; line-height: 1.4; }
     .legend {
       position: absolute; left: 8px; bottom: 8px; z-index: 10;
       display: flex; flex-wrap: wrap; gap: 8px; padding: 5px 9px; border-radius: 9px;
-      background: rgba(15,17,21,.82); font-size: 0.6875rem; color: var(--text);
+      background: var(--legend-bg); font-size: 0.6875rem; color: var(--text);
       backdrop-filter: blur(4px); max-width: calc(100% - 16px);
     }
     .legend span { display: flex; align-items: center; gap: 4px; }
@@ -129,7 +196,7 @@
       position: absolute; left: 8px; right: 8px; top: 8px; z-index: 16; display: none;
       align-items: center; justify-content: space-between; gap: 8px;
       padding: 8px 10px; border-radius: 10px;
-      background: rgba(20,16,4,.92); border: 1px solid var(--gold); color: #fff4c2;
+      background: var(--place-banner-bg); border: 1px solid var(--gold); color: var(--place-banner-fg);
       font-size: 0.75rem; font-weight: 700;
     }
     .place-banner.show { display: flex; }
@@ -176,7 +243,7 @@
       border-left: 4px solid var(--high); cursor: pointer;
       transition: transform .15s, background .15s, opacity .25s;
     }
-    .alert:hover { background: #252a35; }
+    .alert:hover { background: var(--hover); }
     .alert:active { transform: scale(.99); }
     .alert.medium { border-left-color: var(--medium); }
     .alert.low { border-left-color: var(--low); }
@@ -196,12 +263,12 @@
     .badge.low { background: rgba(67,196,99,.15); color: var(--low); }
     .type-badge {
       font-size: 0.625rem; font-weight: 800; padding: 3px 7px; border-radius: 6px;
-      background: rgba(255,255,255,.08); color: #f2f4f8; border: 1px solid rgba(255,255,255,.12);
+      background: var(--type-bg); color: var(--type-fg); border: 1px solid var(--type-line);
     }
-    .type-badge.fpv { background: rgba(255,77,79,.16); color: #ffb3b4; border-color: rgba(255,77,79,.35); }
-    .type-badge.uav { background: rgba(77,163,255,.16); color: #b9dcff; border-color: rgba(77,163,255,.35); }
-    .type-badge.ambush { background: rgba(255,213,74,.2); color: #ffe9a0; border-color: rgba(255,213,74,.55); }
-    .type-badge.clear { background: rgba(67,196,99,.16); color: #c7f3d1; border-color: rgba(67,196,99,.35); }
+    .type-badge.fpv { background: rgba(255,77,79,.16); color: var(--badge-fpv); border-color: rgba(255,77,79,.35); }
+    .type-badge.uav { background: rgba(77,163,255,.16); color: var(--badge-uav); border-color: rgba(77,163,255,.35); }
+    .type-badge.ambush { background: rgba(255,213,74,.2); color: var(--badge-ambush); border-color: rgba(255,213,74,.55); }
+    .type-badge.clear { background: rgba(67,196,99,.16); color: var(--badge-clear); border-color: rgba(67,196,99,.35); }
     .alert.ambush { border-left-color: #ffd54a; box-shadow: inset 0 0 0 1px rgba(255,213,74,.35); }
     .ambush-pin {
       display: flex; align-items: center; gap: 4px; transform: translate(-12px, -30px);
@@ -219,18 +286,22 @@
     }
     .ttl-chip {
       margin-left: auto; font-size: 0.6875rem; color: var(--muted);
-      padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.05);
+      padding: 2px 6px; border-radius: 6px; background: var(--chip-bg);
     }
     .ttl-chip.gone { color: var(--low); background: rgba(67,196,99,.12); }
     .place { font-weight: 700; font-size: 0.875rem; }
-    .text { font-size: 0.875rem; line-height: 1.4; color: #d5d9e2; }
-    .meta { margin-top: 6px; font-size: 0.75rem; color: var(--muted); }
+    .text { font-size: 0.875rem; line-height: 1.4; color: var(--body-text); }
+    .meta { margin-top: 6px; font-size: 0.75rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .source-link, .card-share {
+      color: var(--blue); text-decoration: none; font-weight: 700; background: none; border: 0;
+      padding: 0; cursor: pointer; font-size: inherit;
+    }
     .empty { text-align: center; color: var(--muted); padding: 30px 10px; font-size: 0.875rem; }
 
     .disclaimer {
       font-size: 10px; line-height: 1.25; color: var(--muted);
       padding: 4px 12px 5px; border-top: 1px solid var(--line);
-      background: rgba(0,0,0,.18);
+      background: var(--disclaimer-bg);
     }
     .disclaimer a { color: var(--blue); text-decoration: none; cursor: pointer; }
 
@@ -238,7 +309,7 @@
     .modal-bg {
       position: fixed; inset: 0; z-index: 100; display: none;
       align-items: center; justify-content: center; padding: 14px;
-      background: rgba(0,0,0,.68); backdrop-filter: blur(3px);
+      background: var(--overlay); backdrop-filter: blur(3px);
     }
     .modal-bg.open { display: flex; }
     .modal {
@@ -260,7 +331,7 @@
     .guide-card.warn { border-left-color: var(--medium); }
     .guide-card.ok { border-left-color: var(--low); }
     .guide-card h3 { font-size: 0.875rem; margin-bottom: 6px; }
-    .guide-card ul { padding-left: 18px; font-size: 0.8125rem; line-height: 1.5; color: #d5d9e2; }
+    .guide-card ul { padding-left: 18px; font-size: 0.8125rem; line-height: 1.5; color: var(--body-text); }
     .guide-card li + li { margin-top: 4px; }
     .sos-link {
       display: block; text-align: center; text-decoration: none; font-weight: 700;
@@ -288,6 +359,13 @@
     .place-item-meta { font-size: 0.6875rem; color: var(--muted); margin-top: 2px; }
     .place-item-actions { display: flex; gap: 6px; flex-shrink: 0; }
     .empty-places { font-size: 0.8125rem; color: var(--muted); text-align: center; padding: 8px 0; }
+    .toast {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      z-index: 120; display: none; padding: 9px 14px; border-radius: 10px;
+      background: var(--toast-bg); color: var(--toast-fg); font-size: 0.8125rem; font-weight: 700;
+      box-shadow: 0 8px 24px rgba(0,0,0,.28);
+    }
+    .toast.show { display: block; }
 
     /* ---------- Компьютер: карта слева, лента справа ---------- */
     @media (min-width: 900px) {
@@ -340,13 +418,17 @@
       <button class="btn font-btn" id="fontBtn" type="button" title="Размер шрифта" aria-label="Размер шрифта">Аа <span class="lbl" id="fontBtnLbl">Обычный</span></button>
       <button class="btn" id="geoBtn" type="button" title="Определить моё местоположение" aria-label="Где я?">📍 <span class="lbl">Где я?</span></button>
       <button class="btn" id="guideBtn" type="button" title="Памятка: что делать" aria-label="Памятка">📖 <span class="lbl">Памятка</span></button>
-      <button class="btn" id="keyBtn" type="button" title="Ключ Яндекс.Карт" aria-label="Ключ Яндекс.Карт">🔑</button>
       <button class="btn" id="soundBtn" type="button" title="Звук оповещений" aria-label="Звук оповещений">🔔 <span class="lbl">Звук</span></button>
+      <button class="btn" id="shareBtn" type="button" title="Поделиться и открыть Центр ЕДДС" aria-label="Поделиться">↗ <span class="lbl">Поделиться</span></button>
     </div>
   </header>
 
   <div class="bars">
     <div class="status" id="status"><span class="dot"></span><span id="statusText">Уровень: ВЫСОКИЙ</span></div>
+    <div class="fresh-row">
+      <div class="freshness" id="freshness" role="status">Демо-лента · ожидание сообщений</div>
+      <button class="btn theme-btn" id="themeBtn" type="button" title="Тема: авто" aria-label="Тема: авто">◐ <span class="lbl" id="themeBtnLbl">Авто</span></button>
+    </div>
     <div class="geo-bar" id="geoBar"><div id="geoText">Определяю местоположение…</div></div>
   </div>
 
@@ -359,9 +441,8 @@
       </div>
       <div class="map-placeholder" id="mapPlaceholder">
         <div style="font-size:1.75rem">🗺️</div>
-        <strong>Нужен ключ Яндекс.Карт</strong>
-        <p id="mapPlaceholderMsg">Ключ убран из кода приложения, чтобы его нельзя было украсть. Укажите ваш ключ один раз — он сохранится в браузере, либо положите его в файл <code>config.js</code>.</p>
-        <button class="btn btn-primary" id="openKeyFromMap">🔑 Указать ключ</button>
+        <strong>Карту сейчас загрузить не удалось</strong>
+        <p id="mapPlaceholderMsg">Обновите страницу чуть позже. Лента сообщений работает.</p>
       </div>
       <div class="legend">
         <span><i style="background:var(--high)"></i>Высокая</span>
@@ -381,7 +462,7 @@
         <span>Демо 27.12: сообщения Центра ЕДДС каждые 12 сек • в конце — отмена и «Отбой»</span>
       </div>
       <div id="alerts"><div class="empty">Сообщений пока нет</div></div>
-      <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. <a id="openTermsLink">Условия использования</a></div>
+      <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. Первоисточник: <a href="https://max.ru/channel_eddsklim" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>. <a id="openTermsLink">Условия использования</a></div>
     </section>
   </main>
 
@@ -479,33 +560,13 @@
         </ul>
       </div>
 
+      <a class="sos-link" href="https://max.ru/channel_eddsklim" target="_blank" rel="noopener noreferrer">Открыть канал Центра ЕДДС</a>
       <a class="sos-link" href="tel:112">📞 Позвонить 112 — единая служба спасения</a>
+
     </div>
   </div>
 
-  <!-- Настройка ключа Яндекс.Карт -->
-  <div class="modal-bg" id="keyModal" role="dialog" aria-modal="true" aria-labelledby="keyModalTitle">
-    <div class="modal">
-      <div class="modal-head">
-        <h2 id="keyModalTitle">Ключ Яндекс.Карт</h2>
-        <button class="close-btn" type="button" data-close="keyModal" aria-label="Закрыть">✕</button>
-      </div>
-      <p class="hint">
-        Ключ больше не хранится в HTML-файле. Для публикации сайта задайте его в файле <code>config.js</code> (рядом с <code>index.html</code>) или введите здесь для проверки на своём устройстве.
-      </p>
-      <p class="hint">
-        В <a href="https://developer.tech.yandex.ru/" target="_blank" rel="noopener" style="color:var(--blue)">Кабинете разработчика Яндекса</a> обязательно включите ограничение ключа по <b>HTTP Referer</b> (укажите только ваш домен), чтобы ключом не пользовались посторонние.
-      </p>
-      <div class="field">
-        <label for="keyInput">API-ключ JavaScript API Яндекс.Карт</label>
-        <input id="keyInput" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off">
-      </div>
-      <div class="modal-row">
-        <button class="btn btn-primary" id="saveKeyBtn" type="button">Сохранить и загрузить карту</button>
-        <button class="btn btn-danger" id="clearKeyBtn" type="button">Очистить ключ</button>
-      </div>
-    </div>
-  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite">Ссылка скопирована</div>
 
   <script>
     const MAX_ITEMS = 40;
@@ -514,9 +575,12 @@
     const DEMO_BOUNDS = [[52.336, 32.178], [52.425, 32.430]];
     // В боевом режиме ставьте 20 * 60 * 1000 (20 мин). В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
     const ZONE_TTL_MS = 2 * 60 * 1000;
-    const KEY_STORAGE = 'klimovo_ymaps_key';
     const PLACES_STORAGE = 'klimovo_saved_places';
     const FONT_STORAGE = 'klimovo_font_scale';
+    const THEME_STORAGE = 'klimovo_theme';
+    const FEED_SNAPSHOT = 'klimovo_feed_snapshot';
+    const EDDS_CHANNEL_URL = 'https://max.ru/channel_eddsklim';
+    const STALE_MS = 10 * 60 * 1000;
     const SAVED_NEAR_M = 1500;
 
     const LEVEL_NAME = { high: 'ВЫСОКАЯ', medium: 'СРЕДНЯЯ', low: 'ОТБОЙ' };
@@ -598,6 +662,133 @@
     })();
     fontBtn.onclick = () => applyFontScale(fontIndex + 1);
 
+    /* ---------- Тема: авто / светлая / тёмная ---------- */
+    const THEME_PRESETS = [
+      { id: 'auto', label: 'Авто', icon: '◐' },
+      { id: 'light', label: 'Светлая', icon: '☀' },
+      { id: 'dark', label: 'Тёмная', icon: '☾' }
+    ];
+    const themeBtn = document.getElementById('themeBtn');
+    const themeBtnLbl = document.getElementById('themeBtnLbl');
+    const themeMedia = window.matchMedia('(prefers-color-scheme: light)');
+    function currentThemePref() {
+      const pref = document.documentElement.dataset.themePref;
+      return pref === 'light' || pref === 'dark' ? pref : 'auto';
+    }
+    function resolveTheme(pref) {
+      if (pref === 'light' || pref === 'dark') return pref;
+      return themeMedia.matches ? 'light' : 'dark';
+    }
+    function applyTheme(pref) {
+      const nextPref = pref === 'light' || pref === 'dark' ? pref : 'auto';
+      const resolved = resolveTheme(nextPref);
+      document.documentElement.dataset.themePref = nextPref;
+      document.documentElement.dataset.theme = resolved;
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', resolved === 'light' ? '#eef2f6' : '#0f1115');
+      const preset = THEME_PRESETS.find(p => p.id === nextPref) || THEME_PRESETS[0];
+      themeBtn.innerHTML = preset.icon + ' <span class="lbl" id="themeBtnLbl">' + preset.label + '</span>';
+      themeBtn.title = 'Тема: ' + preset.label;
+      themeBtn.setAttribute('aria-label', 'Тема: ' + preset.label);
+      try { localStorage.setItem(THEME_STORAGE, nextPref); } catch (e) {}
+    }
+    applyTheme(currentThemePref());
+    themeBtn.onclick = () => {
+      const idx = THEME_PRESETS.findIndex(p => p.id === currentThemePref());
+      applyTheme(THEME_PRESETS[(idx + 1) % THEME_PRESETS.length].id);
+    };
+    const onSystemTheme = () => { if (currentThemePref() === 'auto') applyTheme('auto'); };
+    if (themeMedia.addEventListener) themeMedia.addEventListener('change', onSystemTheme);
+    else if (themeMedia.addListener) themeMedia.addListener(onSystemTheme);
+
+    /* ---------- Свежесть данных ---------- */
+    const freshnessEl = document.getElementById('freshness');
+    let lastUpdatedAt = null;
+    let feedMode = 'demo';
+    let feedLog = [];
+    let skipDemo = false;
+    function formatAge(ms) {
+      if (ms < 45000) return 'только что';
+      const min = Math.max(1, Math.round(ms / 60000));
+      if (min < 60) return min + ' мин назад';
+      return Math.round(min / 60) + ' ч назад';
+    }
+    function persistFeedSnapshot() {
+      writeStorage(FEED_SNAPSHOT, JSON.stringify({
+        lastUpdatedAt, feedMode, items: feedLog.slice(0, MAX_ITEMS),
+        statusClass: statusEl ? statusEl.className : 'status',
+        statusText: statusText ? statusText.textContent : ''
+      }));
+    }
+    function renderFreshness() {
+      const offline = navigator.onLine === false;
+      const age = lastUpdatedAt ? Date.now() - lastUpdatedAt : null;
+      const stale = age != null && age > STALE_MS;
+      freshnessEl.classList.toggle('offline', offline);
+      freshnessEl.classList.toggle('warn', !offline && stale);
+      const statusNode = document.getElementById('status');
+      if (statusNode) statusNode.classList.toggle('untrusted', offline || stale);
+      if (offline) {
+        freshnessEl.textContent = 'Нет связи · данные могли устареть';
+      } else if (stale) {
+        freshnessEl.textContent = 'Данные старше 10 мин — проверьте канал ЕДДС';
+      } else if (!lastUpdatedAt) {
+        freshnessEl.textContent = feedMode === 'demo' ? 'Демо-лента · ожидание сообщений' : 'Ожидание обновления';
+      } else {
+        const prefix = feedMode === 'live' ? 'Обновлено ' : 'Демо-лента · обновлено ';
+        freshnessEl.textContent = prefix + formatAge(age);
+      }
+    }
+    function markFeedUpdated(ts, mode) {
+      if (mode === 'live' || mode === 'demo') feedMode = mode;
+      lastUpdatedAt = typeof ts === 'number' ? ts : (ts ? Date.parse(ts) : Date.now());
+      if (!Number.isFinite(lastUpdatedAt)) lastUpdatedAt = Date.now();
+      persistFeedSnapshot();
+      renderFreshness();
+    }
+    window.KlimovoFeed = {
+      setLastUpdatedAt(ts, mode) { markFeedUpdated(ts, mode || 'live'); }
+    };
+    window.addEventListener('online', renderFreshness);
+    window.addEventListener('offline', renderFreshness);
+    setInterval(renderFreshness, 30000);
+
+    /* ---------- Поделиться ---------- */
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+    function showToast(text) {
+      toastEl.textContent = text;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+    }
+    async function copyLink(url) {
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('Ссылка скопирована');
+      } catch (e) {
+        window.prompt('Скопируйте ссылку', url);
+      }
+    }
+    async function sharePayload(payload) {
+      if (navigator.share) {
+        try { await navigator.share(payload); return; }
+        catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      await copyLink(payload.url);
+    }
+    function sourceUrlFor(a) {
+      const raw = a && typeof a.url === 'string' ? a.url.trim() : '';
+      return /^https?:\/\//i.test(raw) ? raw : EDDS_CHANNEL_URL;
+    }
+    document.getElementById('shareBtn').onclick = () => {
+      sharePayload({
+        title: 'Карта опасности — Климово',
+        text: 'Справочная карта. Первоисточник: Центр ЕДДС',
+        url: location.href
+      });
+    };
+
     /* ---------- Звук ---------- */
     let soundEnabled = true;
     let audioCtx = null;
@@ -677,11 +868,6 @@
     }
     document.getElementById('guideBtn').onclick = () => openModal('guideModal');
     document.getElementById('openTermsLink').onclick = () => openModal('guideModal');
-    document.getElementById('keyBtn').onclick = () => {
-      document.getElementById('keyInput').value = readStorage(KEY_STORAGE) || '';
-      openModal('keyModal');
-    };
-    document.getElementById('openKeyFromMap').onclick = () => document.getElementById('keyBtn').click();
     document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => closeModal(b.dataset.close));
     document.querySelectorAll('.modal-bg').forEach(bg => {
       bg.addEventListener('click', e => { if (e.target === bg) closeModal(bg.id); });
@@ -695,17 +881,6 @@
         stopPlacing();
       }
     });
-
-    document.getElementById('saveKeyBtn').onclick = () => {
-      const val = document.getElementById('keyInput').value.trim();
-      if (!val) return;
-      writeStorage(KEY_STORAGE, val);
-      location.reload();
-    };
-    document.getElementById('clearKeyBtn').onclick = () => {
-      removeStorage(KEY_STORAGE);
-      location.reload();
-    };
 
     /* ---------- Состояние ---------- */
     const panel = document.getElementById('alerts');
@@ -763,14 +938,31 @@
       return m > 0 ? `${m} мин ${r < 10 ? '0' : ''}${r} с` : `${r} с`;
     }
 
+    function restoreOfflineFeed() {
+      if (navigator.onLine !== false) return false;
+      try {
+        const snap = JSON.parse(readStorage(FEED_SNAPSHOT) || 'null');
+        if (!snap || !Array.isArray(snap.items) || !snap.items.length) return false;
+        feedMode = snap.feedMode === 'live' ? 'live' : 'demo';
+        lastUpdatedAt = Number(snap.lastUpdatedAt) || null;
+        feedLog = [];
+        snap.items.slice().reverse().forEach(item => {
+          addCard(item, false, item.lat != null ? [item.lat, item.lon] : CENTER, null, null);
+        });
+        skipDemo = true;
+        demoStarted = true;
+        if (snap.statusClass) statusEl.className = snap.statusClass;
+        if (snap.statusText) statusText.textContent = snap.statusText;
+        renderFreshness();
+        return true;
+      } catch (e) { return false; }
+    }
+
     function readStorage(key) {
       try { return localStorage.getItem(key); } catch (e) { return null; }
     }
     function writeStorage(key, value) {
       try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
-    }
-    function removeStorage(key) {
-      try { localStorage.removeItem(key); } catch (e) {}
     }
 
     function loadPlaces() {
@@ -858,7 +1050,7 @@
         return;
       }
       if (!map) {
-        alert('Сначала загрузите карту: укажите ключ Яндекс.Карт.');
+        alert('Карта ещё не загрузилась. Обновите страницу и попробуйте снова.');
         return;
       }
       closeModal('placesModal');
@@ -1126,6 +1318,8 @@
         statusEl.className = 'status medium';
         statusText.textContent = `Уровень: СРЕДНИЙ (активных зон: ${activeZones.length})`;
       }
+      persistFeedSnapshot();
+      renderFreshness();
       updatePersonalStatus(false);
     }
 
@@ -1175,6 +1369,7 @@
     }
 
     function addAlert(a, isNew) {
+      markFeedUpdated(Date.now(), feedMode);
       if (a.feedOnly) {
         addCard(a, isNew, a.lat != null ? [a.lat, a.lon] : CENTER, null, null);
         if (isNew && (a.level === 'high' || a.level === 'medium')) playAlertSound();
@@ -1274,6 +1469,7 @@
     }
 
     function allClear(a) {
+      markFeedUpdated(Date.now(), feedMode);
       for (const z of [...activeZones]) removeZone(z, 'общий отбой');
       addCard(a, true, CENTER, null, null);
       recomputeOverallStatus();
@@ -1331,8 +1527,23 @@
           ${ttlLabel ? `<span class="ttl-chip">${ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
         </div>
         <div class="text">${escapeHtml(a.text)}</div>
-        <div class="meta">${escapeHtml(a.time)} • ${escapeHtml(a.source)}</div>`;
+        <div class="meta">
+          <span>${escapeHtml(a.time)} • ${escapeHtml(a.source)}</span>
+          <a class="source-link" href="${escapeHtml(sourceUrlFor(a))}" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>
+          <button class="card-share" type="button">Поделиться</button>
+        </div>`;
       const ttlEl = div.querySelector('.ttl-chip');
+      const sourceLink = div.querySelector('.source-link');
+      const cardShare = div.querySelector('.card-share');
+      sourceLink.addEventListener('click', e => e.stopPropagation());
+      cardShare.addEventListener('click', e => {
+        e.stopPropagation();
+        sharePayload({
+          title: a.place || 'Центр ЕДДС',
+          text: a.text || 'Сообщение Центра ЕДДС',
+          url: sourceUrlFor(a)
+        });
+      });
       div.onclick = () => {
         if (!map) return;
         map.setCenter(coords, circle ? 15 : 13, { duration: 400 });
@@ -1341,6 +1552,14 @@
       panel.insertBefore(div, panel.firstChild);
       panel.scrollTop = 0;
       while (panel.children.length > MAX_ITEMS) panel.lastChild.remove();
+
+      feedLog.unshift({
+        level: a.level, threatType: a.threatType, place: a.place, text: a.text,
+        time: a.time, source: a.source, url: a.url, allClear: !!a.allClear,
+        urgent: !!a.urgent, lat: a.lat, lon: a.lon
+      });
+      feedLog = feedLog.slice(0, MAX_ITEMS);
+      persistFeedSnapshot();
 
       total++;
       counterEl.textContent = total + ' ' + plural(total, 'сообщение', 'сообщения', 'сообщений');
@@ -1355,7 +1574,7 @@
     }
 
     function startDemo() {
-      if (demoStarted) return;
+      if (demoStarted || skipDemo) return;
       demoStarted = true;
       recomputeOverallStatus();
       fitDemoBounds(0);
@@ -1370,11 +1589,13 @@
       tick();
     }
 
-    /* ---------- Динамическая загрузка Яндекс.Карт без ключа в коде ---------- */
+    /* ---------- Динамическая загрузка Яндекс.Карт из config.js ---------- */
+    const MAP_UNAVAILABLE_MSG = 'Обновите страницу чуть позже. Лента сообщений работает.';
+
     function getApiKey() {
       const fromConfig = window.KLIMOVO_CONFIG && window.KLIMOVO_CONFIG.yandexApiKey;
       if (fromConfig && !fromConfig.includes('ВСТАВЬТЕ')) return fromConfig.trim();
-      return (readStorage(KEY_STORAGE) || '').trim();
+      return '';
     }
 
     function showMapFailure(message) {
@@ -1384,12 +1605,22 @@
       updatePersonalStatus(false);
     }
 
+    function registerAppWorker() {
+      if (!('serviceWorker' in navigator)) return;
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
     function boot() {
+      restoreOfflineFeed();
+      renderFreshness();
+      registerAppWorker();
+      if (navigator.onLine === false) {
+        showMapFailure('Нет связи. Карта появится после подключения к интернету. Лента сообщений работает.');
+        return;
+      }
       const key = getApiKey();
       if (!key) {
-        document.getElementById('mapPlaceholder').classList.add('show');
-        startDemo(); // Лента и статус работают даже без карты
-        updatePersonalStatus(false);
+        showMapFailure(MAP_UNAVAILABLE_MSG);
         return;
       }
       let settled = false;
@@ -1405,7 +1636,7 @@
           if (settled) return;
           settled = true;
           clearTimeout(failTimer);
-          showMapFailure('Не удалось загрузить Яндекс.Карты. Проверьте ключ и ограничения по домену.');
+          showMapFailure(MAP_UNAVAILABLE_MSG);
           return;
         }
         ymaps.ready(() => {
@@ -1420,7 +1651,7 @@
         if (settled) return;
         settled = true;
         clearTimeout(failTimer);
-        showMapFailure('Не удалось загрузить Яндекс.Карты. Проверьте ключ и ограничения по домену.');
+        showMapFailure(MAP_UNAVAILABLE_MSG);
       };
       document.head.appendChild(s);
     }
