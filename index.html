@@ -318,10 +318,6 @@
     }
     .feed-title { font-weight: 700; font-size: 0.9375rem; }
     .counter { font-size: 0.75rem; color: var(--muted); }
-    .note {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      font-size: 0.6875rem; color: var(--medium); padding: 6px 14px 0;
-    }
     .day-summary {
       display: none; padding: 8px 14px 0;
       font-size: 0.8125rem; font-weight: 700; line-height: 1.35;
@@ -494,11 +490,6 @@
       }
       .feed { min-height: 38%; }
       .feed-head { padding: 8px 12px; }
-      .note {
-        padding: 4px 12px 0;
-        white-space: normal; overflow: visible; text-overflow: unset;
-        line-height: 1.35;
-      }
       .legend { font-size: 10px; padding: 3px 7px; gap: 6px; }
       #alerts { padding: 8px; }
     }
@@ -506,7 +497,6 @@
     /* «Аа» масштабирует только ленту и читаемые модалки */
     .feed-title { font-size: calc(15px * var(--ui-scale)); }
     .counter { font-size: calc(12px * var(--ui-scale)); }
-    .note { font-size: calc(11px * var(--ui-scale)); }
     .day-summary { font-size: calc(13px * var(--ui-scale)); }
     .feed-day { font-size: calc(12px * var(--ui-scale)); }
     .badge, .type-badge { font-size: calc(10px * var(--ui-scale)); }
@@ -591,9 +581,6 @@
         <div class="counter" id="counter">0</div>
       </div>
       <div class="day-summary" id="daySummary" role="status"></div>
-      <div class="note">
-        <span id="feedNote">Демо 27.12: сообщения Центра ЕДДС каждые 12 сек • в конце — отмена и «Отбой»</span>
-      </div>
       <div id="alerts"><div class="empty">Сообщений пока нет</div></div>
       <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. Первоисточник: <a href="https://max.ru/channel_eddsklim" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>. <a id="openTermsLink">Условия использования</a></div>
     </section>
@@ -1897,8 +1884,6 @@
       skipDemo = true;
       feedMode = 'demo';
       ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
-      const note = document.getElementById('feedNote');
-      if (note) note.textContent = 'Проверка разбора сообщения ЕДДС';
       recomputeOverallStatus();
       loadPlacesDb().then(() => {
         const parsed = KlimovoParser.parsePosts([{
@@ -2184,12 +2169,6 @@
       skipDemo = true;
       feedMode = 'live';
       ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
-      const note = document.getElementById('feedNote');
-      if (note) {
-        note.textContent = getHistoryUrl()
-          ? 'ЕДДС · история за сутки · каждые 60 сек'
-          : 'ЕДДС · обновление каждые 30 сек';
-      }
       recomputeOverallStatus();
       fitDemoBounds(0);
       loadPlacesDb().then(() => {
