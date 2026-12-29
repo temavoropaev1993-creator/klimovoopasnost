@@ -934,7 +934,7 @@ describe('history merge, daily summary and replay', () => {
     ];
     const summary = parser.summarizeToday(feedItems, '2026-12-29T18:00:00.000Z');
     assert.equal(summary.count, 5);
-    assert.equal(summary.text, 'Сегодня: 5 тревог · последняя в 19:12 · последний отбой в 20:43');
+    assert.equal(summary.text, 'Сегодня: 5 тревог · последняя 19:12 · отбой 20:43');
 
     const empty = parser.summarizeToday([
       { id: 'c3', kind: 'all_clear', createdAt: '2026-12-29T17:43:00.000Z', text: 'Чисто', allClear: true }
