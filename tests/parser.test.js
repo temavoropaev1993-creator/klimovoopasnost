@@ -963,6 +963,35 @@ describe('history merge, daily summary and replay', () => {
     assert.equal(state.active.some((z) => z.placeId === 'sachkovichi'), true);
   });
 
+  it('marks cleared threat cards as снято and TTL-expired cards as истекло', () => {
+    const now = Date.parse('2026-12-29T18:36:00.000Z');
+    const cleared = parser.parsePosts([
+      { id: 'card-fpv', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T18:26:00.000Z' },
+      { id: 'card-clear', text: 'Чисто', createdAt: '2026-12-29T18:36:00.000Z' }
+    ], places, { now });
+    const fpvCard = cleared.feedItems.find((item) => item.id === 'card-fpv');
+    assert.equal(cleared.allClear, true);
+    assert.equal(fpvCard.cardState, 'cleared');
+    assert.equal(fpvCard.ttlChip, 'снято отбоем');
+    assert.equal(fpvCard.ttlGone, true);
+
+    const local = parser.parsePosts([
+      { id: 'card-fpv-2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T18:26:00.000Z' },
+      { id: 'card-other', text: 'ФПВ в Чернооково', createdAt: '2026-12-29T18:27:00.000Z' },
+      { id: 'card-local', text: 'Сачковичи чисто', createdAt: '2026-12-29T18:30:00.000Z' }
+    ], places, { now });
+    assert.equal(local.feedItems.find((item) => item.id === 'card-fpv-2').ttlChip, 'снято');
+    assert.equal(local.feedItems.find((item) => item.id === 'card-other').cardState, 'active');
+
+    const expired = parser.parsePosts([
+      { id: 'card-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T17:50:00.000Z' }
+    ], places, { now });
+    const oldCard = expired.feedItems.find((item) => item.id === 'card-old');
+    assert.equal(oldCard.cardState, 'expired');
+    assert.equal(oldCard.ttlChip, 'истекло');
+    assert.equal(expired.active.length, 0);
+  });
+
   it('replays all-clear in chronological order even when history JSON is newest first', () => {
     const now = Date.now();
     const t1 = new Date(now - 30 * 60 * 1000).toISOString();

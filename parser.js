@@ -741,13 +741,28 @@
     return kind === 'ambush' ? AMBUSH_TTL_MS : LIVE_FPV_TTL_MS;
   }
 
-  function expireActiveZones(active, now) {
+  function zonePostId(zone) {
+    if (!zone) return '';
+    if (zone.postId) return String(zone.postId);
+    const id = String(zone.id || '');
+    const cut = id.indexOf(':');
+    return cut >= 0 ? id.slice(0, cut) : id;
+  }
+
+  function zonePastTtl(zone, atMs) {
+    const started = Date.parse(zone && zone.createdAt) || 0;
+    const ttl = zone && zone.ttlMs ? zone.ttlMs : ttlForKind(zone && zone.kind);
+    return !!(started && Number.isFinite(atMs) && atMs - started >= ttl);
+  }
+
+  function expireActiveZones(active, now, onExpire) {
     if (!Number.isFinite(now)) return;
     for (let i = active.length - 1; i >= 0; i -= 1) {
       const z = active[i];
-      const started = Date.parse(z && z.createdAt) || 0;
-      const ttl = z && z.ttlMs ? z.ttlMs : ttlForKind(z && z.kind);
-      if (started && now - started >= ttl) active.splice(i, 1);
+      if (zonePastTtl(z, now)) {
+        if (typeof onExpire === 'function') onExpire(z);
+        active.splice(i, 1);
+      }
     }
   }
 
@@ -766,12 +781,30 @@
     let lastCorrectionTarget = null;
     const postKinds = {};
     const postTexts = {};
+    const zoneFate = {};
+    const parseNow = options && options.now != null
+      ? (typeof options.now === 'number' ? options.now : Date.parse(options.now))
+      : NaN;
 
-    function clearAll() {
-      active.length = 0;
+    function noteFate(zone, state, chip) {
+      const id = zonePostId(zone);
+      if (!id || zoneFate[id]) return;
+      zoneFate[id] = { state: state, chip: chip };
     }
 
-    function clearLocal(parsed) {
+    function takeZone(index, atMs, chip) {
+      const zone = active[index];
+      if (!zone) return;
+      if (zonePastTtl(zone, atMs)) noteFate(zone, 'expired', 'истекло');
+      else noteFate(zone, 'cleared', chip || 'снято отбоем');
+      active.splice(index, 1);
+    }
+
+    function clearAll(atMs) {
+      for (let i = active.length - 1; i >= 0; i -= 1) takeZone(i, atMs, 'снято отбоем');
+    }
+
+    function clearLocal(parsed, atMs) {
       const names = new Set();
       const ids = new Set();
       if (parsed.place) names.add(parsed.place);
@@ -783,7 +816,7 @@
         const samePlace = names.has(z.place);
         const sameRoad = parsed.roadId && z.roadId === parsed.roadId;
         const sameId = (parsed.placeId && z.placeId === parsed.placeId) || ids.has(z.placeId);
-        if (samePlace || sameRoad || sameId) active.splice(i, 1);
+        if (samePlace || sameRoad || sameId) takeZone(i, atMs, 'снято');
       }
     }
 
@@ -791,6 +824,10 @@
       const text = post && post.text != null ? String(post.text) : '';
       const textNorm = normalizeText(text);
       let kind = threatTypeOf(textNorm, post);
+      const eventAt = Date.parse(post && post.createdAt) || parseNow;
+      if (Number.isFinite(parseNow)) {
+        expireActiveZones(active, eventAt, (zone) => noteFate(zone, 'expired', 'истекло'));
+      }
       const loc = pickLocation(text, db, kind === 'ambush' ? 'ambush' : kind);
       const createdAt = post && post.createdAt ? post.createdAt : '';
       const link = (post && post.link) || (post && post.forward && post.forward.postLink) || '';
@@ -842,7 +879,7 @@
         }
         if (targetId && isThreatKind(postKinds[targetId])) {
           for (let i = active.length - 1; i >= 0; i -= 1) {
-            if (zoneBelongsToPost(active[i], targetId)) active.splice(i, 1);
+            if (zoneBelongsToPost(active[i], targetId)) takeZone(i, eventAt, kind === 'strike' ? 'снято' : 'снято отбоем');
           }
           item.replyClear = true;
           item.replyTo = { id: targetId, text: reply.text || postTexts[targetId] || '' };
@@ -892,7 +929,7 @@
       if (replyHandled) {
         lastCorrectionTarget = null;
       } else if (kind === 'all_clear') {
-        clearAll();
+        clearAll(eventAt);
         lastClearAt = createdAt;
         lastCorrectionTarget = null;
       } else if (kind === 'strike') {
@@ -905,7 +942,7 @@
             const z = active[i];
             if (z.kind === 'ambush' || z.untilClear) continue;
             if (z.kind !== 'fpv' && z.kind !== 'uav') continue;
-            if (zoneCoveredByStrike(z, targets, db)) active.splice(i, 1);
+            if (zoneCoveredByStrike(z, targets, db)) takeZone(i, eventAt, 'снято');
           }
         } else {
           for (let i = active.length - 1; i >= 0; i -= 1) {
@@ -917,7 +954,7 @@
               item.lon = z.lon;
               item.clearPlaces = [z.place];
               item.clearIds = [z.placeId];
-              active.splice(i, 1);
+              takeZone(i, eventAt, 'снято');
               break;
             }
           }
@@ -945,14 +982,14 @@
           item.clearPlaces.push(z.place);
           item.clearIds.push(z.placeId);
         });
-        clearLocal(item);
+        clearLocal(item, eventAt);
       } else if (kind === 'correction') {
         if (active.length) {
           const prev = active[active.length - 1];
           lastCorrectionTarget = prev.place;
           const prevPost = prev.postId || prev.id;
           for (let i = active.length - 1; i >= 0; i -= 1) {
-            if ((active[i].postId || active[i].id) === prevPost) active.splice(i, 1);
+            if ((active[i].postId || active[i].id) === prevPost) takeZone(i, eventAt, 'снято');
           }
         }
         item.replacesPlace = lastCorrectionTarget;
@@ -1020,10 +1057,36 @@
       feedChrono.push(item);
     });
 
-    if (options && options.now != null) {
-      const now = typeof options.now === 'number' ? options.now : Date.parse(options.now);
-      expireActiveZones(active, now);
+    if (Number.isFinite(parseNow)) {
+      expireActiveZones(active, parseNow, (zone) => noteFate(zone, 'expired', 'истекло'));
     }
+
+    const activePostIds = new Set(active.map((z) => zonePostId(z)));
+    feedChrono.forEach((item) => {
+      const threat = item.kind === 'fpv' || item.kind === 'uav' || item.kind === 'ambush';
+      if (!threat || item.feedOnly) {
+        item.cardState = null;
+        item.ttlChip = null;
+        item.ttlGone = false;
+        return;
+      }
+      if (activePostIds.has(String(item.id))) {
+        item.cardState = 'active';
+        item.ttlChip = null;
+        item.ttlGone = false;
+        return;
+      }
+      const fate = zoneFate[String(item.id)];
+      if (fate && fate.state === 'cleared') {
+        item.cardState = 'cleared';
+        item.ttlChip = fate.chip || 'снято отбоем';
+        item.ttlGone = true;
+        return;
+      }
+      item.cardState = 'expired';
+      item.ttlChip = 'истекло';
+      item.ttlGone = true;
+    });
 
     const activeZones = active.filter((z) => !z.roadPath);
     const activeRoads = active.filter((z) => z.roadPath && z.roadPath.length >= 2);

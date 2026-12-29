@@ -496,7 +496,8 @@
       .feed-head { padding: 8px 12px; }
       .note {
         padding: 4px 12px 0;
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        white-space: normal; overflow: visible; text-overflow: unset;
+        line-height: 1.35;
       }
       .legend { font-size: 10px; padding: 3px 7px; gap: 6px; }
       #alerts { padding: 8px; }
@@ -1573,7 +1574,7 @@
       for (const z of [...activeZones]) {
         const left = z.expiresAt - now;
         if (left <= 0) {
-          removeZone(z, 'снята по времени');
+          removeZone(z, 'истекло');
           changed = true;
         } else if (z.ttlEl) {
           z.ttlEl.textContent = z.ambush ? ambushTtlLabel(z.startedAt) : ('⏳ ' + formatLeft(left));
@@ -1765,7 +1766,7 @@
           <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
-          ${ttlLabel ? `<span class="ttl-chip">${(ttlLabel.startsWith('сидит') || ttlLabel.startsWith('до отбоя')) ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
+          ${ttlLabel ? `<span class="ttl-chip${a.ttlGone ? ' gone' : ''}">${a.ttlGone || ttlLabel.startsWith('сидит') || ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
         </div>
         <div class="text">${escapeHtml(a.text)}</div>
         <div class="meta">
@@ -2062,10 +2063,15 @@
         const ambush = item.kind === 'ambush' || item.threatType === 'ambush';
         const threat = item.kind === 'fpv' || item.kind === 'uav' || ambush;
         let ttlLabel = null;
-        if (threat && Number.isFinite(startedAt)) {
+        let ttlGone = false;
+        if (item.ttlGone && item.ttlChip) {
+          ttlLabel = item.ttlChip;
+          ttlGone = true;
+        } else if (threat && item.cardState !== 'cleared' && item.cardState !== 'expired' && Number.isFinite(startedAt)) {
           const ttlMs = ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
           const left = startedAt + ttlMs - Date.now();
-          ttlLabel = left > 0 ? (ambush ? ambushTtlLabel(startedAt) : formatLeft(left)) : null;
+          ttlLabel = left > 0 ? (ambush ? ambushTtlLabel(startedAt) : formatLeft(left)) : 'истекло';
+          ttlGone = !(left > 0);
         }
         const { ttlEl } = addCard({
           id: item.id,
@@ -2082,9 +2088,10 @@
           strikeClear: !!item.strikeClear,
           lat: item.lat,
           lon: item.lon,
-          append: true
+          append: true,
+          ttlGone
         }, isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttlLabel);
-        if (ttlEl) {
+        if (ttlEl && !ttlGone) {
           activeZones.forEach(z => {
             if (!z.ttlEl && String(z.postId || '') === String(item.id)) z.ttlEl = ttlEl;
           });
@@ -2180,8 +2187,8 @@
       const note = document.getElementById('feedNote');
       if (note) {
         note.textContent = getHistoryUrl()
-          ? 'Живая лента Центра ЕДДС · история за сутки · обновление каждые 60 сек'
-          : 'Живая лента Центра ЕДДС · обновление каждые 30 сек';
+          ? 'ЕДДС · история за сутки · каждые 60 сек'
+          : 'ЕДДС · обновление каждые 30 сек';
       }
       recomputeOverallStatus();
       fitDemoBounds(0);
