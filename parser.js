@@ -697,8 +697,8 @@
     const lastThreatAt = threats[0].createdAt || null;
     const lastClearAt = clears[0] ? clears[0].createdAt : null;
     let text = 'Сегодня: ' + threats.length + ' ' + pluralRu(threats.length, 'тревога', 'тревоги', 'тревог');
-    if (lastThreatAt) text += ' · последняя в ' + moscowClock(lastThreatAt);
-    if (lastClearAt) text += ' · отбой в ' + moscowClock(lastClearAt);
+    if (lastThreatAt) text += ' · последняя ' + moscowClock(lastThreatAt);
+    if (lastClearAt) text += ' · отбой ' + moscowClock(lastClearAt);
     return { count: threats.length, lastThreatAt, lastClearAt, text };
   }
 
