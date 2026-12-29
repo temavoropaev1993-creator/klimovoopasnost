@@ -501,11 +501,13 @@ describe('new places, abbreviations and display rules', () => {
     assert.equal(state.active[0].placeId, 'sachkovichi');
     assert.equal(state.active[0].roadPath, null);
     assert.equal(state.active[0].untilClear, true);
+    assert.equal(state.active[0].ttlMs, parser.AMBUSH_TTL_MS);
 
     const live = parseOne('Возможно села ЖДУНОМ в Чернооково!!!!');
     assert.equal(live.active[0].highlight, 'ambush_circle');
     assert.equal(live.active[0].placeId, 'chernookovo');
     assert.equal(live.active[0].untilClear, true);
+    assert.equal(live.active[0].ttlMs, parser.AMBUSH_TTL_MS);
   });
 
   it('parses the 29 Dec live EDDS posts without false threats', () => {
@@ -768,5 +770,117 @@ describe('чисто, спокойно, отработал and попала', ()
     assert.equal(state.feedItems.find((item) => item.id === 'r2').kind, 'info');
     assert.notEqual(state.feedItems.find((item) => item.id === 'r3').kind, 'strike');
     assert.notEqual(state.feedItems.find((item) => item.id === 'r3').kind, 'all_clear');
+  });
+});
+
+describe('zone lifetimes and reply all-clear', () => {
+  it('keeps FPV zones for 40 minutes and zhdun zones for 5 hours', () => {
+    assert.equal(parser.LIVE_FPV_TTL_MS, 40 * 60 * 1000);
+    assert.equal(parser.AMBUSH_TTL_MS, 5 * 60 * 60 * 1000);
+
+    const fpvCreated = '2026-12-29T12:00:00.000Z';
+    const fpvPosts = [{ id: 'ttl-fpv', text: 'ФПВ в Сачковичах', createdAt: fpvCreated }];
+    const fpvAlive = parser.parsePosts(fpvPosts, places, { now: '2026-12-29T12:39:00.000Z' });
+    assert.equal(fpvAlive.active.length, 1);
+    assert.equal(fpvAlive.active[0].ttlMs, parser.LIVE_FPV_TTL_MS);
+    const fpvGone = parser.parsePosts(fpvPosts, places, { now: '2026-12-29T12:40:00.000Z' });
+    assert.equal(fpvGone.active.length, 0);
+
+    const dartsGone = parser.parsePosts([
+      { id: 'ttl-darts', text: 'Дартс на подходе к Климово', createdAt: fpvCreated }
+    ], places, { now: '2026-12-29T12:40:00.000Z' });
+    assert.equal(dartsGone.active.length, 0);
+
+    const uavGone = parser.parsePosts([
+      { id: 'ttl-uav', text: 'БПЛА в районе Чуровичей', createdAt: fpvCreated }
+    ], places, { now: '2026-12-29T12:40:00.000Z' });
+    assert.equal(uavGone.active.length, 0);
+
+    const stopAlive = parser.parsePosts([
+      { id: 'ttl-stop', text: 'Сачковичи СТОП КОЛЁСА', createdAt: fpvCreated }
+    ], places, { now: '2026-12-29T12:39:00.000Z' });
+    assert.equal(stopAlive.active.length, 1);
+
+    const restarted = parser.parsePosts([
+      { id: 'ttl-fpv', text: 'ФПВ в Сачковичах', createdAt: fpvCreated },
+      { id: 'ttl-fpv-2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T12:30:00.000Z' }
+    ], places, { now: '2026-12-29T12:40:00.000Z' });
+    assert.equal(restarted.active.length, 1);
+    assert.equal(restarted.active[0].postId, 'ttl-fpv-2');
+
+    const zhdunCreated = '2026-12-29T14:39:29.168Z';
+    const zhdunPosts = [{ id: 'ttl-zhdun', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: zhdunCreated }];
+    const zhdunAlive = parser.parsePosts(zhdunPosts, places, { now: '2026-12-29T19:39:00.000Z' });
+    assert.equal(zhdunAlive.active.length, 1);
+    assert.equal(zhdunAlive.active[0].kind, 'ambush');
+    assert.equal(zhdunAlive.active[0].ttlMs, parser.AMBUSH_TTL_MS);
+    const zhdunGone = parser.parsePosts(zhdunPosts, places, { now: '2026-12-29T19:39:29.168Z' });
+    assert.equal(zhdunGone.active.length, 0);
+
+    const roadZhdun = parser.parsePosts([
+      { id: 'ttl-road', text: 'В сторону Черноооково СТОП КОЛЕСА сидит ждун', createdAt: zhdunCreated }
+    ], places, { now: '2026-12-29T19:39:29.168Z' });
+    assert.equal(roadZhdun.active.length, 0);
+  });
+
+  it('clears a Chernookovo zhdun after a bare чисто when the public feed has no reply target', () => {
+    const state = parser.parsePosts([
+      {
+        id: '117870111566613600',
+        text: 'Возможно села ЖДУНОМ в Чернооково!!!!',
+        createdAt: '2026-12-29T14:39:29.168Z',
+        link: 'https://max.ru/channel_eddsklim/AaLCPfGQTFo'
+      },
+      {
+        id: '117870834640689580',
+        text: 'Чисто',
+        createdAt: '2026-12-29T17:43:22.403Z',
+        link: 'https://max.ru/channel_eddsklim/AaLC5kwjGak'
+      }
+    ], places);
+    assert.equal(parser.threatTypeOf('Чисто', {}), 'all_clear');
+    assert.equal(state.feedItems[0].kind, 'all_clear');
+    assert.equal(state.feedItems[0].allClear, true);
+    assert.equal(state.allClear, true);
+    assert.equal(state.active.length, 0);
+    assert.equal(state.activeZones.length, 0);
+    assert.equal(state.activeRoads.length, 0);
+  });
+
+  it('clears only the replied threat zones when replyTo is present, including zhdun', () => {
+    const state = parser.parsePosts([
+      {
+        id: 'reply-zhdun',
+        text: 'Возможно села ЖДУНОМ в Чернооково!!!!',
+        createdAt: '2026-12-29T14:39:29.168Z'
+      },
+      {
+        id: 'reply-fpv',
+        text: 'ФПВ в Сачковичах',
+        createdAt: '2026-12-29T14:40:00.000Z'
+      },
+      {
+        id: 'reply-clear',
+        text: 'Чисто',
+        createdAt: '2026-12-29T17:43:22.403Z',
+        replyTo: { id: 'reply-zhdun', text: 'Возможно села ЖДУНОМ в Чернооково!!!!' }
+      }
+    ], places);
+    assert.equal(state.feedItems[0].replyClear, true);
+    assert.equal(state.feedItems[0].allClear, false);
+    assert.equal(state.feedItems[0].kind, 'all_clear_local');
+    assert.equal(state.active.some((z) => z.kind === 'ambush'), false);
+    assert.equal(state.active.some((z) => z.placeId === 'sachkovichi'), true);
+  });
+
+  it('keeps working with old proxy posts that have no replyTo field', () => {
+    const extracted = proxy.extractChannelPayload(fixtureHtml);
+    assert.equal(extracted.posts.every((post) => post.replyTo == null), true);
+    const state = parser.parseFeed({
+      ok: true,
+      fetchedAt: '2026-12-28T13:53:18.000Z',
+      posts: extracted.posts
+    }, places);
+    assert.equal(state.allClear, true);
   });
 });

@@ -6,6 +6,8 @@
   'use strict';
 
   const DEFAULT_CENTER = { id: 'klimovo', name: 'рп. Климово', lat: 52.379054, lon: 32.197143 };
+  const LIVE_FPV_TTL_MS = 40 * 60 * 1000;
+  const AMBUSH_TTL_MS = 5 * 60 * 60 * 1000;
 
   function normalizeText(text) {
     return String(text || '')
@@ -629,7 +631,52 @@
     return [item.kind, item.placeId || '', item.roadId || '', item.lat, item.lon].join(':');
   }
 
-  function parsePosts(posts, db) {
+  function replyTargetOf(post) {
+    if (!post || typeof post !== 'object') return null;
+    const raw = post.replyTo || post.reply || post.quoted || post.replyMessage || null;
+    if (raw == null || raw === false) return null;
+    if (typeof raw === 'string' || typeof raw === 'number') {
+      const id = String(raw).trim();
+      return id ? { id: id, text: '' } : null;
+    }
+    if (typeof raw !== 'object') return null;
+    const id = raw.id != null ? String(raw.id) : (raw.messageId != null ? String(raw.messageId) : (raw.postId != null ? String(raw.postId) : ''));
+    const text = raw.text != null ? String(raw.text) : '';
+    if (!id && !text) return null;
+    return { id: id, text: text };
+  }
+
+  function isClearKind(kind) {
+    return kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike';
+  }
+
+  function isThreatKind(kind) {
+    return kind === 'fpv' || kind === 'uav' || kind === 'ambush' || kind === 'correction';
+  }
+
+  function zoneBelongsToPost(zone, postId) {
+    if (!zone || !postId) return false;
+    const id = String(postId);
+    if (String(zone.postId || '') === id) return true;
+    const zoneId = String(zone.id || '');
+    return zoneId === id || zoneId.indexOf(id + ':') === 0;
+  }
+
+  function ttlForKind(kind) {
+    return kind === 'ambush' ? AMBUSH_TTL_MS : LIVE_FPV_TTL_MS;
+  }
+
+  function expireActiveZones(active, now) {
+    if (!Number.isFinite(now)) return;
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      const z = active[i];
+      const started = Date.parse(z && z.createdAt) || 0;
+      const ttl = z && z.ttlMs ? z.ttlMs : ttlForKind(z && z.kind);
+      if (started && now - started >= ttl) active.splice(i, 1);
+    }
+  }
+
+  function parsePosts(posts, db, options) {
     const list = Array.isArray(posts) ? posts.slice() : [];
     list.sort((a, b) => {
       const ta = Date.parse(a && a.createdAt) || 0;
@@ -642,6 +689,8 @@
     const feedChrono = [];
     let lastClearAt = null;
     let lastCorrectionTarget = null;
+    const postKinds = {};
+    const postTexts = {};
 
     function clearAll() {
       active.length = 0;
@@ -675,6 +724,7 @@
         : 'Центр ЕДДС';
 
       const persistUntilClear = kind === 'ambush';
+      const zoneTtlMs = ttlForKind(kind);
       const roadHighlight = loc.highlight === 'road_dash' || loc.highlight === 'fpv_road';
 
       const item = {
@@ -701,8 +751,38 @@
         strikeClear: kind === 'strike',
         level: kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike' ? 'low' : (kind === 'info' ? 'low' : ((loc.zones || []).some((z) => z.level === 'high') ? 'high' : ((loc.zones || []).some((z) => z.level === 'medium') ? 'medium' : 'high'))),
         feedOnly: kind === 'info',
-        darts: hasDartsWord(text)
+        darts: hasDartsWord(text),
+        ttlMs: (kind === 'fpv' || kind === 'uav' || kind === 'ambush') ? zoneTtlMs : null
       };
+
+      const reply = replyTargetOf(post);
+      let replyHandled = false;
+      if (reply && isClearKind(kind)) {
+        let targetId = reply.id;
+        if (!targetId && reply.text) {
+          const want = normalizeText(reply.text);
+          Object.keys(postTexts).forEach((id) => {
+            if (!targetId && postTexts[id] === want) targetId = id;
+          });
+        }
+        if (targetId && isThreatKind(postKinds[targetId])) {
+          for (let i = active.length - 1; i >= 0; i -= 1) {
+            if (zoneBelongsToPost(active[i], targetId)) active.splice(i, 1);
+          }
+          item.replyClear = true;
+          item.replyTo = { id: targetId, text: reply.text || postTexts[targetId] || '' };
+          item.allClear = false;
+          item.localClear = kind !== 'strike';
+          item.strikeClear = kind === 'strike';
+          if (kind === 'all_clear') {
+            item.kind = 'all_clear_local';
+            item.threatType = 'clear';
+          }
+          item.feedOnly = false;
+          item.level = 'low';
+          replyHandled = true;
+        }
+      }
 
       if ((kind === 'fpv' || kind === 'uav') && loc.unnamed) {
         item.feedOnly = true;
@@ -734,7 +814,9 @@
         item.place = post.forward.channelTitle;
       }
 
-      if (kind === 'all_clear') {
+      if (replyHandled) {
+        lastCorrectionTarget = null;
+      } else if (kind === 'all_clear') {
         clearAll();
         lastClearAt = createdAt;
         lastCorrectionTarget = null;
@@ -819,7 +901,9 @@
           text: item.text,
           createdAt,
           url: item.url,
-          untilClear: false
+          postId: item.id,
+          untilClear: false,
+          ttlMs: LIVE_FPV_TTL_MS
         });
       } else if ((kind === 'fpv' || kind === 'uav' || kind === 'ambush') && !item.feedOnly) {
         const zones = (loc.zones && loc.zones.length) ? loc.zones : [{
@@ -850,13 +934,21 @@
             text: item.text,
             createdAt,
             url: item.url,
-            untilClear: persistUntilClear
+            untilClear: persistUntilClear,
+            ttlMs: zoneTtlMs
           });
         });
       }
 
+      postKinds[item.id] = kind === 'correction' ? 'fpv' : kind;
+      postTexts[item.id] = textNorm;
       feedChrono.push(item);
     });
+
+    if (options && options.now != null) {
+      const now = typeof options.now === 'number' ? options.now : Date.parse(options.now);
+      expireActiveZones(active, now);
+    }
 
     const activeZones = active.filter((z) => !z.roadPath);
     const activeRoads = active.filter((z) => z.roadPath && z.roadPath.length >= 2);
@@ -876,7 +968,8 @@
 
   function parseFeed(payload, db) {
     const posts = payload && Array.isArray(payload.posts) ? payload.posts : [];
-    const state = parsePosts(posts, db);
+    const fetched = payload && payload.fetchedAt ? Date.parse(payload.fetchedAt) : NaN;
+    const state = parsePosts(posts, db, { now: Number.isFinite(fetched) ? fetched : Date.now() });
     state.channel = payload && payload.channel ? payload.channel : null;
     state.fetchedAt = payload && payload.fetchedAt ? payload.fetchedAt : null;
     state.source = payload && payload.source ? payload.source : null;
@@ -889,6 +982,8 @@
     findRoad,
     parsePosts,
     parseFeed,
+    LIVE_FPV_TTL_MS,
+    AMBUSH_TTL_MS,
     threatTypeOf: function (text, post) { return threatTypeOf(normalizeText(text), post || {}); }
   };
 });

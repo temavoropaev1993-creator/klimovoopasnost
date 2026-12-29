@@ -647,7 +647,7 @@
       <div class="guide-card" style="border-left-color:var(--gold)">
         <h3>⛔ Ждун (засадный ФПВ)</h3>
         <ul>
-          <li>Если на дороге отмечен «Ждун», участок остаётся опасным до явного «Отбоя» — не выезжайте и не идите по этой дороге.</li>
+          <li>Если на дороге отмечен «Ждун», участок остаётся опасным до явного «Отбоя», «чисто» или «спокойно», либо до 5 часов с момента сообщения — не выезжайте и не идите по этой дороге.</li>
           <li>В населённом пункте «Ждун» показан жёлтым пунктирным кругом — это не то же самое, что сплошной жёлтый круг «СТОП КОЛЁСА».</li>
           <li>Объезжайте выделенный участок, не останавливайтесь на обочине рядом с меткой.</li>
         </ul>
@@ -658,6 +658,7 @@
         <ul>
           <li>Сплошной жёлтый круг или жёлтый участок дороги — ФПВ возможно рядом либо действует «СТОП КОЛЁСА» / «СТОП ДВИЖЕНИЕ».</li>
           <li>Красный круг — подтверждённый ФПВ или БПЛА без слова «возможно».</li>
+          <li>В живой ленте зоны ФПВ, дартс, БПЛА, «стоп» и «возможно» снимаются через 40 минут, если не пришёл отбой. Новое сообщение о том же месте запускает отсчёт заново.</li>
           <li>Предупредите близких, заберите детей с улицы, будьте готовы быстро уйти в укрытие.</li>
         </ul>
       </div>
@@ -695,9 +696,10 @@
     const CENTER = [52.379, 32.197];
     // Климово, Сачковичи и дорога 15К-2302 в сторону Чернооково — чтобы все точки демо были на экране.
     const DEMO_BOUNDS = [[52.330, 32.160], [52.430, 32.470]];
-    // В боевом режиме 20 мин. В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
+    // В боевом режиме 40 мин. В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
     let ZONE_TTL_MS = 2 * 60 * 1000;
-    const LIVE_ZONE_TTL_MS = 20 * 60 * 1000;
+    const LIVE_ZONE_TTL_MS = 40 * 60 * 1000;
+    const AMBUSH_ZONE_TTL_MS = 5 * 60 * 60 * 1000;
     const LIVE_POLL_MS = 30 * 1000;
     const LIVE_CACHE_KEY = 'klimovo_live_payload';
     const PLACES_STORAGE = 'klimovo_saved_places';
@@ -796,8 +798,19 @@
       const m = Math.max(0, Math.floor(ms / 60000));
       return m < 1 ? 'сидит меньше минуты' : `сидит ${m} мин`;
     }
+    function formatRemainLong(ms) {
+      const totalMin = Math.max(0, Math.ceil(ms / 60000));
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      if (h > 0) return `${h} ч ${m} мин`;
+      return `${m} мин`;
+    }
     function ambushTtlLabel(startedAt) {
-      return `до отбоя · ${formatSitTime(Date.now() - startedAt)}`;
+      const left = Math.max(0, startedAt + AMBUSH_ZONE_TTL_MS - Date.now());
+      return `${formatSitTime(Date.now() - startedAt)} · снимется через ${formatRemainLong(left)}`;
+    }
+    function zoneTtlMs(ambush) {
+      return ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
     }
     /* ---------- Размер шрифта ---------- */
     let fontIndex = 0;
@@ -1543,16 +1556,12 @@
       const now = Date.now();
       let changed = false;
       for (const z of [...activeZones]) {
-        if (z.untilClear) {
-          if (z.ttlEl) z.ttlEl.textContent = ambushTtlLabel(z.startedAt);
-          continue;
-        }
         const left = z.expiresAt - now;
         if (left <= 0) {
           removeZone(z, 'снята по времени');
           changed = true;
         } else if (z.ttlEl) {
-          z.ttlEl.textContent = '⏳ ' + formatLeft(left);
+          z.ttlEl.textContent = z.ambush ? ambushTtlLabel(z.startedAt) : ('⏳ ' + formatLeft(left));
         }
       }
       if (changed) recomputeOverallStatus();
@@ -1659,16 +1668,16 @@
 
       const id = nextId++;
       const startedAt = Date.now();
-      const untilClear = ambush || !!a.untilClear;
-      const expiresAt = untilClear ? Number.POSITIVE_INFINITY : startedAt + ZONE_TTL_MS;
-      const ttlLabel = untilClear ? ambushTtlLabel(startedAt) : formatLeft(ZONE_TTL_MS);
+      const ttlMs = zoneTtlMs(ambush);
+      const expiresAt = startedAt + ttlMs;
+      const ttlLabel = ambush ? ambushTtlLabel(startedAt) : formatLeft(ttlMs);
       const focusObj = marker || circle || line;
       const { card, ttlEl } = addCard(a, isNew, [a.lat, a.lon], focusObj, ttlLabel);
       if (ambush && card) card.classList.add('ambush');
       activeZones.push({
         id, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place,
         circle, line, lineOutline, marker, card, ttlEl, expiresAt, startedAt,
-        untilClear, path, threatType: ambush ? 'ambush' : a.threatType
+        untilClear: false, ambush, path, threatType: ambush ? 'ambush' : a.threatType
       });
 
       recomputeOverallStatus();
@@ -1741,7 +1750,7 @@
           <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
-          ${ttlLabel ? `<span class="ttl-chip">${ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
+          ${ttlLabel ? `<span class="ttl-chip">${(ttlLabel.startsWith('сидит') || ttlLabel.startsWith('до отбоя')) ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
         </div>
         <div class="text">${escapeHtml(a.text)}</div>
         <div class="meta">
@@ -1949,16 +1958,17 @@
         map.geoObjects.add(circle);
       }
       const startedAt = Date.parse(z.createdAt) || Date.now();
-      const untilClear = ambush || !!a.untilClear;
-      const expiresAt = untilClear ? Number.POSITIVE_INFINITY : startedAt + ZONE_TTL_MS;
-      if (!untilClear && expiresAt <= Date.now()) {
+      const ttlMs = ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
+      const expiresAt = startedAt + ttlMs;
+      if (expiresAt <= Date.now()) {
         removeZoneObjects({ circle, line, lineOutline, marker });
         return;
       }
       activeZones.push({
         id: nextId++, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place,
         circle, line, lineOutline, marker, card: null, ttlEl: null, expiresAt, startedAt,
-        untilClear, path, threatType: ambush ? 'ambush' : a.threatType
+        untilClear: false, ambush, path, threatType: ambush ? 'ambush' : a.threatType,
+        postId: z.postId || z.id
       });
       if (isNew && (a.level === 'high' || a.level === 'medium')) playAlertSound();
     }
@@ -1973,7 +1983,16 @@
       total = 0;
       (feedItems || []).slice().reverse().forEach(item => {
         const isNew = announceNew && hadCards && !liveKnownIds.has(String(item.id || item.createdAt || item.text));
-        addCard({
+        const startedAt = item.createdAt ? Date.parse(item.createdAt) : NaN;
+        const ambush = item.kind === 'ambush' || item.threatType === 'ambush';
+        const threat = item.kind === 'fpv' || item.kind === 'uav' || ambush;
+        let ttlLabel = null;
+        if (threat && Number.isFinite(startedAt)) {
+          const ttlMs = ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
+          const left = startedAt + ttlMs - Date.now();
+          ttlLabel = left > 0 ? (ambush ? ambushTtlLabel(startedAt) : formatLeft(left)) : null;
+        }
+        const { ttlEl } = addCard({
           id: item.id,
           level: item.level || (item.allClear || item.kind === 'info' ? 'low' : 'high'),
           threatType: item.threatType,
@@ -1988,7 +2007,12 @@
           strikeClear: !!item.strikeClear,
           lat: item.lat,
           lon: item.lon
-        }, isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, null);
+        }, isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttlLabel);
+        if (ttlEl) {
+          activeZones.forEach(z => {
+            if (!z.ttlEl && String(z.postId || '') === String(item.id)) z.ttlEl = ttlEl;
+          });
+        }
       });
       if (!(feedItems || []).length) {
         panel.innerHTML = '<div class="empty">Сообщений пока нет</div>';
