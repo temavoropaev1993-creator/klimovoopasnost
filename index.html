@@ -560,10 +560,10 @@
         <p id="mapPlaceholderMsg">Обновите страницу чуть позже. Лента сообщений работает.</p>
       </div>
       <div class="legend">
-        <span><i style="background:var(--high)"></i>Высокая</span>
-        <span><i style="background:var(--medium)"></i>Средняя</span>
+        <span><i style="background:var(--high)"></i>Высокая: ФПВ/БПЛА</span>
+        <span><i style="background:#f0c400"></i>Средняя: стоп / возможно</span>
         <span><i style="background:var(--low)"></i>Отбой</span>
-        <span>⛔ Ждун</span>
+        <span>⛔ Ждун, пунктир</span>
         <span>⭐ точка</span>
       </div>
       <button class="map-expand-btn" id="mapExpandBtn" type="button" aria-expanded="false" aria-label="Развернуть карту" title="Развернуть карту">
@@ -648,14 +648,16 @@
         <h3>⛔ Ждун (засадный ФПВ)</h3>
         <ul>
           <li>Если на дороге отмечен «Ждун», участок остаётся опасным до явного «Отбоя» — не выезжайте и не идите по этой дороге.</li>
+          <li>В населённом пункте «Ждун» показан жёлтым пунктирным кругом — это не то же самое, что сплошной жёлтый круг «СТОП КОЛЁСА».</li>
           <li>Объезжайте выделенный участок, не останавливайтесь на обочине рядом с меткой.</li>
         </ul>
       </div>
 
       <div class="guide-card warn">
-        <h3>🟠 Средняя опасность</h3>
+        <h3>🟡 Средняя опасность (стоп / возможно)</h3>
         <ul>
-          <li>Беспилотник замечен на подлёте или в соседнем районе.</li>
+          <li>Сплошной жёлтый круг или жёлтый участок дороги — ФПВ возможно рядом либо действует «СТОП КОЛЁСА» / «СТОП ДВИЖЕНИЕ».</li>
+          <li>Красный круг — подтверждённый ФПВ или БПЛА без слова «возможно».</li>
           <li>Предупредите близких, заберите детей с улицы, будьте готовы быстро уйти в укрытие.</li>
         </ul>
       </div>
@@ -709,7 +711,7 @@
     const LEVEL_NAME = { high: 'ВЫСОКАЯ', medium: 'СРЕДНЯЯ', low: 'ОТБОЙ' };
     const colors = {
       high:   { stroke: '#ff4d4f', fill: 'rgba(255,77,79,0.30)' },
-      medium: { stroke: '#ffa726', fill: 'rgba(255,167,38,0.30)' },
+      medium: { stroke: '#e0b000', fill: 'rgba(255,213,74,0.48)' },
       low:    { stroke: '#43c463', fill: 'rgba(67,196,99,0.25)' }
     };
     const THREAT_TYPES = {
@@ -741,7 +743,7 @@
     }
     function isAmbushAlert(a) {
       if (!a || a.allClear || a.level === 'low') return false;
-      if (a.highlight === 'settlement_red') return false;
+      if (a.highlight === 'fpv_road' || a.highlight === 'threat_circle' || a.highlight === 'settlement_red') return false;
       if (a.threatType === 'ambush' || a.kind === 'ambush') return true;
       if (a.highlight === 'ambush_circle' || a.highlight === 'road_dash') return true;
       return /ждун/i.test(`${a.text || ''} ${a.place || ''}`);
@@ -773,7 +775,11 @@
       if (a.threatType === 'info' || a.kind === 'info') return THREAT_TYPES.info;
       if (a.allClear || a.level === 'low') return THREAT_TYPES.clear;
       if (isAmbushAlert(a)) return THREAT_TYPES.ambush;
-      return THREAT_TYPES[a.threatType] || THREAT_TYPES.fpv;
+      const base = THREAT_TYPES[a.threatType] || THREAT_TYPES.fpv;
+      if ((a.threatType === 'fpv' || a.kind === 'fpv' || base.id === 'fpv') && /дартс/i.test(a.text || '')) {
+        return { id: 'fpv', label: 'FPV-дрон (дартс)', icon: base.icon, moving: true };
+      }
+      return base;
     }
     function roadPathFor(a) {
       if (Array.isArray(a.roadPath) && a.roadPath.length >= 2) return a.roadPath;
@@ -782,8 +788,6 @@
         const road = placesDb.roads.find(r => r.id === a.roadId);
         if (road && Array.isArray(road.path) && road.path.length >= 2) return road.path;
       }
-      const hay = `${a.place || ''} ${a.text || ''}`.toLowerCase();
-      if (hay.includes('чернооково') || hay.includes('черноооково')) return ROAD_SEGMENTS['klimovo-chernookovo'];
       return null;
     }
     function formatSitTime(ms) {
@@ -1590,19 +1594,22 @@
 
       const highlight = highlightOf(a);
       const ambush = highlight === 'ambush_circle' || highlight === 'road_dash';
-      const path = highlight === 'road_dash' ? roadPathFor(a) : null;
-      const radius = highlight === 'settlement_red' || highlight === 'ambush_circle'
+      const fpvRoad = highlight === 'fpv_road';
+      const path = (highlight === 'road_dash' || highlight === 'fpv_road') ? roadPathFor(a) : null;
+      const radius = highlight === 'ambush_circle'
         ? settlementRadiusOf(a)
-        : (ambush ? 500 : (a.level === 'high' ? 600 : 450));
+        : (ambush ? 500 : (a.radius || (a.level === 'high' ? 600 : 450)));
       let circle = null, line = null, lineOutline = null, marker = null;
       const balloon = balloonHtml(a);
-      if (map && highlight === 'settlement_red') {
-        circle = new ymaps.Circle(
-          [[a.lat, a.lon], radius],
-          { balloonContent: balloon },
-          { strokeColor: '#c62828', strokeWidth: 4, fillColor: 'rgba(229,57,53,0.48)' }
-        );
-        map.geoObjects.add(circle);
+      if (map && fpvRoad && path) {
+        lineOutline = new ymaps.Polyline(path, { balloonContent: balloon }, {
+          strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
+        });
+        line = new ymaps.Polyline(path, { balloonContent: balloon }, {
+          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, zIndex: 640
+        });
+        map.geoObjects.add(lineOutline);
+        map.geoObjects.add(line);
       } else if (map && ambush) {
         if (!ambushLayout && window.ymaps) {
           ambushLayout = ymaps.templateLayoutFactory.createClass(
@@ -1643,14 +1650,14 @@
         circle = new ymaps.Circle(
           [[a.lat, a.lon], radius],
           { balloonContent: balloon },
-          { strokeColor: colors[a.level].stroke, strokeWidth: 2, fillColor: colors[a.level].fill }
+          { strokeColor: colors[a.level].stroke, strokeWidth: a.level === 'medium' ? 3 : 2, fillColor: colors[a.level].fill }
         );
         map.geoObjects.add(circle);
       }
 
       const id = nextId++;
       const startedAt = Date.now();
-      const untilClear = ambush || highlight === 'settlement_red' || !!a.untilClear;
+      const untilClear = ambush || !!a.untilClear;
       const expiresAt = untilClear ? Number.POSITIVE_INFINITY : startedAt + ZONE_TTL_MS;
       const ttlLabel = untilClear ? ambushTtlLabel(startedAt) : formatLeft(ZONE_TTL_MS);
       const focusObj = marker || circle || line;
@@ -1701,7 +1708,7 @@
         pts.push([z.lat, z.lon]);
         if (z.path) z.path.forEach(pt => pts.push(pt));
       });
-      const road = highlightOf(a) === 'road_dash' ? roadPathFor(a) : null;
+      const road = (highlightOf(a) === 'road_dash' || highlightOf(a) === 'fpv_road') ? roadPathFor(a) : null;
       if (road) road.forEach(pt => pts.push(pt));
       const radius = settlementRadiusOf(a);
       if (!road && radius) {
@@ -1878,19 +1885,22 @@
       const a = liveAlertFromZone(z);
       const highlight = highlightOf(a);
       const ambush = highlight === 'ambush_circle' || highlight === 'road_dash';
-      const path = highlight === 'road_dash' ? roadPathFor(a) : null;
-      const radius = highlight === 'settlement_red' || highlight === 'ambush_circle'
+      const fpvRoad = highlight === 'fpv_road';
+      const path = (highlight === 'road_dash' || highlight === 'fpv_road') ? roadPathFor(a) : null;
+      const radius = highlight === 'ambush_circle'
         ? settlementRadiusOf(a)
-        : (ambush ? 500 : (a.level === 'high' ? 600 : 450));
+        : (ambush ? 500 : (a.radius || (a.level === 'high' ? 600 : 450)));
       let circle = null, line = null, lineOutline = null, marker = null;
       const balloon = balloonHtml(a);
-      if (map && highlight === 'settlement_red') {
-        circle = new ymaps.Circle(
-          [[a.lat, a.lon], radius],
-          { balloonContent: balloon },
-          { strokeColor: '#c62828', strokeWidth: 4, fillColor: 'rgba(229,57,53,0.48)' }
-        );
-        map.geoObjects.add(circle);
+      if (map && fpvRoad && path) {
+        lineOutline = new ymaps.Polyline(path, { balloonContent: balloon }, {
+          strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
+        });
+        line = new ymaps.Polyline(path, { balloonContent: balloon }, {
+          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, zIndex: 640
+        });
+        map.geoObjects.add(lineOutline);
+        map.geoObjects.add(line);
       } else if (map && ambush) {
         if (!ambushLayout && window.ymaps) {
           ambushLayout = ymaps.templateLayoutFactory.createClass(
@@ -1931,12 +1941,12 @@
         circle = new ymaps.Circle(
           [[a.lat, a.lon], radius],
           { balloonContent: balloon },
-          { strokeColor: colors[a.level].stroke, strokeWidth: 2, fillColor: colors[a.level].fill }
+          { strokeColor: colors[a.level].stroke, strokeWidth: a.level === 'medium' ? 3 : 2, fillColor: colors[a.level].fill }
         );
         map.geoObjects.add(circle);
       }
       const startedAt = Date.parse(z.createdAt) || Date.now();
-      const untilClear = ambush || highlight === 'settlement_red' || !!a.untilClear;
+      const untilClear = ambush || !!a.untilClear;
       const expiresAt = untilClear ? Number.POSITIVE_INFINITY : startedAt + ZONE_TTL_MS;
       if (!untilClear && expiresAt <= Date.now()) {
         removeZoneObjects({ circle, line, lineOutline, marker });

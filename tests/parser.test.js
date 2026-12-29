@@ -82,7 +82,7 @@ const REAL_MESSAGES = [
     id: 'dec27-corridor',
     createdAt: '2026-12-27T17:19:00.000Z',
     text: 'Климово- Сачковичи СТОП КОЛЕСА',
-    expectKind: 'ambush'
+    expectKind: 'fpv'
   },
   {
     id: 'dec27-local-clear',
@@ -236,12 +236,12 @@ describe('EDDS message parser', () => {
     }));
     const beforeClear = parser.parsePosts(sequence.filter((p) => p.id !== 'dec27-local-clear'), places);
     assert.equal(beforeClear.allClear, false);
-    assert.ok(beforeClear.active.some((z) => z.threatType === 'ambush' && z.roadId === 'klimovo-sachkovichi'));
+    assert.ok(beforeClear.active.some((z) => z.kind === 'fpv' && z.roadId === 'klimovo-sachkovichi' && z.highlight === 'fpv_road'));
     assert.ok(beforeClear.active.some((z) => /мираторг/i.test(z.place)));
     assert.equal(beforeClear.active.some((z) => /стадион/i.test(z.place)), false);
 
     const afterLocal = parser.parsePosts(sequence, places);
-    assert.equal(afterLocal.active.some((z) => z.roadId === 'klimovo-sachkovichi' || /сачкович/i.test(z.place) && z.kind === 'ambush'), false);
+    assert.equal(afterLocal.active.some((z) => z.roadId === 'klimovo-sachkovichi'), false);
     assert.ok(afterLocal.feedItems.length >= 6);
   });
 
@@ -287,6 +287,8 @@ describe('EDDS message parser', () => {
     const fpvCorridor = state.feedItems.find((item) => /Климово_Сачковичи/.test(item.text));
     assert.ok(fpvCorridor);
     assert.equal(fpvCorridor.kind, 'fpv');
+    assert.equal(fpvCorridor.level, 'medium');
+    assert.equal(fpvCorridor.roadId, 'klimovo-sachkovichi');
     const zhdun = state.feedItems.find((item) => /ждун/i.test(item.text));
     assert.ok(zhdun);
     assert.equal(zhdun.kind, 'ambush');
@@ -398,14 +400,49 @@ describe('new places, abbreviations and display rules', () => {
     assert.ok(places.roads.length > 50);
   });
 
-  it('highlights a settlement in red for stop-wheels without a road pair', () => {
-    const state = parseOne('Сачковичи СТОП КОЛЁСА');
-    assert.equal(state.allClear, false);
-    assert.equal(state.active.length, 1);
-    assert.equal(state.active[0].highlight, 'settlement_red');
-    assert.equal(state.active[0].placeId, 'sachkovichi');
-    assert.equal(state.active[0].roadId, null);
-    assert.ok(state.active[0].radius >= 800);
+  it('treats stop-wheels as FPV circles on each named settlement, not as zhdun', () => {
+    const one = parseOne('Сачковичи СТОП КОЛЁСА');
+    assert.equal(parser.threatTypeOf('Сачковичи СТОП КОЛЁСА', {}), 'fpv');
+    assert.equal(one.active.length, 1);
+    assert.equal(one.active[0].kind, 'fpv');
+    assert.equal(one.active[0].highlight, 'threat_circle');
+    assert.equal(one.active[0].level, 'medium');
+    assert.equal(one.active[0].placeId, 'sachkovichi');
+    assert.equal(one.active[0].roadId, null);
+
+    const pair = parseOne('Чернооково, Истопки СТОП КОЛЕСА!');
+    assert.equal(parser.threatTypeOf('Чернооково, Истопки СТОП КОЛЕСА!', {}), 'fpv');
+    assert.equal(pair.active.length, 2);
+    assert.deepEqual(pair.active.map((z) => z.placeId).sort(), ['chernookovo', 'istopki']);
+    assert.equal(pair.active.every((z) => z.kind === 'fpv' && z.highlight === 'threat_circle' && z.level === 'medium' && !z.roadId), true);
+
+    const spaced = parseOne('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!');
+    assert.equal(spaced.active.length, 2);
+    assert.deepEqual(spaced.active.map((z) => z.placeId).sort(), ['klimovo', 'sachkovichi']);
+    assert.equal(spaced.active.every((z) => z.kind === 'fpv' && z.level === 'medium' && !z.roadPath), true);
+  });
+
+  it('keeps confirmed FPV without возможно as a red high zone', () => {
+    const sach = parseOne('ФПВ в Сачковичах.......');
+    assert.equal(sach.active[0].kind, 'fpv');
+    assert.equal(sach.active[0].level, 'high');
+    assert.equal(sach.active[0].placeId, 'sachkovichi');
+
+    const nr = parseOne('ФПВ над НР');
+    assert.equal(nr.active[0].level, 'high');
+    assert.equal(nr.active[0].placeId, 'novy-ropsk');
+
+    const possible = parseOne('ФПВ возможно в Сачковичах');
+    assert.equal(possible.active[0].level, 'medium');
+    assert.equal(possible.active[0].placeId, 'sachkovichi');
+  });
+
+  it('marks a confirmed FPV place red and stop-only places yellow in the same message', () => {
+    const mixed = parseOne('ФПВ в Сачковичах, Истопки СТОП КОЛЕСА');
+    const byId = Object.fromEntries(mixed.active.map((z) => [z.placeId, z]));
+    assert.equal(byId.sachkovichi.level, 'high');
+    assert.equal(byId.istopki.level, 'medium');
+    assert.equal(mixed.active.every((z) => z.kind === 'fpv' && z.highlight === 'threat_circle'), true);
   });
 
   it('treats FPV отбой anywhere as a full all-clear and never as a threat', () => {
@@ -432,24 +469,29 @@ describe('new places, abbreviations and display rules', () => {
     assert.equal(cleared.active.length, 0);
   });
 
-  it('highlights only the road stretch between two named settlements', () => {
-    const pair = parseOne('Чернооково, Истопки СТОП КОЛЕСА!');
-    assert.equal(pair.active[0].roadId, 'chernookovo-istopki');
-    assert.equal(pair.active[0].highlight, 'road_dash');
-    assert.notEqual(pair.active[0].roadId, 'klimovo-chernookovo');
-    assert.ok(pair.active[0].roadPath.length >= 2);
-    const lats = pair.active[0].roadPath.map((pt) => pt[0]);
-    assert.ok(Math.min(...lats) > 52.40);
+  it('highlights a yellow FPV road only for трасса/дорога or a hyphenated road name', () => {
+    const hyphen = parseOne('Климово- Сачковичи СТОП КОЛЕСА');
+    assert.equal(hyphen.active[0].kind, 'fpv');
+    assert.equal(hyphen.active[0].highlight, 'fpv_road');
+    assert.equal(hyphen.active[0].level, 'medium');
+    assert.equal(hyphen.active[0].roadId, 'klimovo-sachkovichi');
+    assert.ok(hyphen.active[0].roadPath.length >= 2);
+
+    const underscored = parseOne('Климово_Сачковичи СТОП КОЛЕСА');
+    assert.equal(underscored.active[0].roadId, 'klimovo-sachkovichi');
+    assert.equal(underscored.active[0].highlight, 'fpv_road');
+    assert.equal(underscored.active[0].level, 'medium');
 
     const highway = parseOne('трасса Климово – Новозыбков СТОП КОЛЕСА');
+    assert.equal(highway.active[0].kind, 'fpv');
+    assert.equal(highway.active[0].highlight, 'fpv_road');
+    assert.equal(highway.active[0].level, 'medium');
     assert.equal(highway.active[0].roadId, 'klimovo-novozybkov');
 
     const road = parseOne('дорога Климово Сачковичи СТОП КОЛЕСА');
     assert.equal(road.active[0].roadId, 'klimovo-sachkovichi');
-
-    const movement = parseOne('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!');
-    assert.equal(movement.active[0].roadId, 'klimovo-sachkovichi');
-    assert.equal(parser.threatTypeOf('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!', {}), 'ambush');
+    assert.equal(road.active[0].highlight, 'fpv_road');
+    assert.equal(road.active[0].level, 'medium');
   });
 
   it('draws a dashed yellow ambush circle when a zhdun sits in a settlement', () => {
@@ -477,9 +519,11 @@ describe('new places, abbreviations and display rules', () => {
       ['ФПВ в направлении Нового Ропска', 'fpv', 'novy-ropsk'],
       ['На данный момент фиксации ФПВ нет.', 'all_clear', null],
       ['ФПВ Отбой......', 'all_clear', null],
-      ['Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!', 'ambush', 'klimovo-sachkovichi'],
-      ['Чернооково, Истопки СТОП КОЛЕСА!', 'ambush', 'chernookovo-istopki'],
-      ['Трасса Истопки Ченооково СТОП ДВИЖЕНИЕ возможно ждун!!!!!', 'ambush', 'chernookovo-istopki']
+      ['Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!', 'fpv', null],
+      ['Чернооково, Истопки СТОП КОЛЕСА!', 'fpv', null],
+      ['Трасса Истопки Ченооково СТОП ДВИЖЕНИЕ возможно ждун!!!!!', 'ambush', 'chernookovo-istopki'],
+      ['Возможно села ЖДУНОМ в Чернооково!!!!', 'ambush', 'chernookovo'],
+      ['Чернооково ФПВ на волокне!!!', 'fpv', 'chernookovo']
     ];
     cases.forEach(([text, kind, placeOrRoad]) => {
       assert.equal(parser.threatTypeOf(text, {}), kind, text);
@@ -493,8 +537,58 @@ describe('new places, abbreviations and display rules', () => {
       if (placeOrRoad && roadIds.has(placeOrRoad)) {
         assert.equal(item.roadId, placeOrRoad, text);
       } else if (placeOrRoad) {
-        assert.equal(item.placeId, placeOrRoad, text);
+        assert.equal(state.active.some((z) => z.placeId === placeOrRoad) || item.placeId === placeOrRoad, true, text);
       }
     });
+
+    const spaced = parseOne('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!');
+    assert.equal(spaced.active.length, 2);
+    assert.equal(spaced.active.every((z) => z.kind === 'fpv'), true);
+
+    const commaPair = parseOne('Чернооково, Истопки СТОП КОЛЕСА!');
+    assert.equal(commaPair.active.length, 2);
+    assert.equal(commaPair.active.every((z) => z.kind === 'fpv' && z.level === 'medium' && !z.roadId), true);
+
+    const confirmed = parseOne('ФПВ в Сачковичах.......');
+    assert.equal(confirmed.active[0].level, 'high');
+    assert.equal(confirmed.active[0].placeId, 'sachkovichi');
+  });
+
+  it('treats дартс as an airplane-type FPV drone in every rule', () => {
+    assert.equal(parser.threatTypeOf('Дартс на подходе к Климово', {}), 'fpv');
+    assert.equal(parser.threatTypeOf('ДАРТС в Сачковичах', {}), 'fpv');
+    assert.equal(parser.threatTypeOf('дартсом над Истопками', {}), 'fpv');
+    assert.equal(parser.threatTypeOf('Дартс отбой', {}), 'all_clear');
+    assert.equal(parser.threatTypeOf('Отбой дартс', {}), 'all_clear');
+
+    const klimovo = parseOne('Дартс на подходе к Климово');
+    assert.equal(klimovo.feedItems[0].kind, 'fpv');
+    assert.equal(klimovo.feedItems[0].darts, true);
+    assert.equal(klimovo.active[0].placeId, 'klimovo');
+    assert.equal(klimovo.active[0].level, 'high');
+    assert.equal(klimovo.feedItems[0].feedOnly, false);
+
+    const sach = parseOne('дартса в Сачковичах');
+    assert.equal(sach.active[0].placeId, 'sachkovichi');
+    assert.equal(sach.active[0].kind, 'fpv');
+
+    const possible = parseOne('Дартс возможно у Чернооково');
+    assert.equal(possible.active[0].level, 'medium');
+    assert.equal(possible.active[0].placeId, 'chernookovo');
+
+    const unnamed = parseOne('Дартс на подходе');
+    assert.equal(unnamed.feedItems[0].kind, 'fpv');
+    assert.equal(unnamed.feedItems[0].feedOnly, true);
+    assert.equal(unnamed.feedItems[0].darts, true);
+    assert.equal(unnamed.active.length, 0);
+    assert.equal(unnamed.feedItems[0].placeId, null);
+    assert.notEqual(unnamed.feedItems[0].placeId, 'klimovo');
+
+    const cleared = parser.parsePosts([
+      { id: 'd1', text: 'Дартс на подходе к Климово', createdAt: '2026-12-29T12:00:00.000Z' },
+      { id: 'd2', text: 'Дартс отбой', createdAt: '2026-12-29T12:05:00.000Z' }
+    ], places);
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.active.length, 0);
   });
 });
