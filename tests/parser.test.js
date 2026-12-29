@@ -336,3 +336,165 @@ describe('EDDS message parser', () => {
     assert.equal(state.feedItems.length, REAL_MESSAGES.length);
   });
 });
+
+function parseOne(text, extra) {
+  return parser.parsePosts([{
+    id: extra && extra.id ? extra.id : 't1',
+    text,
+    createdAt: extra && extra.createdAt ? extra.createdAt : '2026-12-29T12:00:00.000Z',
+    isForward: !!(extra && extra.isForward),
+    forward: extra && extra.forward
+  }], places);
+}
+
+describe('new places, abbreviations and display rules', () => {
+  it('matches RAIPO, stadium/tower, school 1, POST, VCH and railway station', () => {
+    assert.ok(parser.matchPlaces('склады РАЙПо', places).some((p) => p.id === 'raipo'));
+    assert.ok(parser.matchPlaces('РАЙПО', places).some((p) => p.id === 'raipo'));
+    assert.ok(parser.matchPlaces('ФПВ у стадиона', places).some((p) => p.id === 'stadium'));
+    assert.ok(parser.matchPlaces('вышка на стадионе', places).some((p) => p.id === 'stadium'));
+    assert.ok(parser.matchPlaces('школа 1', places).some((p) => p.id === 'school-1'));
+    assert.ok(parser.matchPlaces('школа №1', places).some((p) => p.id === 'school-1'));
+    assert.ok(parser.matchPlaces('первая школа', places).some((p) => p.id === 'school-1'));
+    assert.ok(parser.matchPlaces('ПОСТ', places).some((p) => p.id === 'post-sachkovichi'));
+    assert.equal(parser.matchPlaces('пост', places).some((p) => p.id === 'post-sachkovichi'), false);
+    assert.ok(parser.matchPlaces('ВЧ', places).some((p) => p.id === 'vch'));
+    assert.equal(parser.matchPlaces('вч', places).some((p) => p.id === 'vch'), false);
+    assert.ok(parser.matchPlaces('ЖД', places).some((p) => p.id === 'zhd-vokzal'));
+    assert.ok(parser.matchPlaces('ж/д', places).some((p) => p.id === 'zhd-vokzal'));
+    assert.ok(parser.matchPlaces('вокзал', places).some((p) => p.id === 'zhd-vokzal'));
+
+    const raipo = places.places.find((p) => p.id === 'raipo');
+    const stadium = places.places.find((p) => p.id === 'stadium');
+    const school = places.places.find((p) => p.id === 'school-1');
+    const post = places.places.find((p) => p.id === 'post-sachkovichi');
+    const vch = places.places.find((p) => p.id === 'vch');
+    const zhd = places.places.find((p) => p.id === 'zhd-vokzal');
+    assert.equal(raipo.lat, 52.36796);
+    assert.equal(stadium.lat, 52.367185);
+    assert.equal(school.lon, 32.182984);
+    assert.equal(post.lat, 52.357058);
+    assert.equal(vch.lat, 52.347923);
+    assert.equal(zhd.lon, 32.190512);
+  });
+
+  it('defaults Oktyabrskaya to Klimovo and switches to Sachkovichi when the village is named', () => {
+    const klimovoStreet = parseOne('ФПВ на Октябрьской');
+    assert.equal(klimovoStreet.feedItems[0].placeId, 'oktyabrskaya-klimovo');
+    const sachStreet = parseOne('ФПВ идет в Сачковичах по Октябрьской СТОП КОЛЕСА');
+    assert.equal(sachStreet.feedItems[0].placeId, 'oktyabrskaya-sachkovichi');
+    const sachCase = parser.matchPlaces('Октябрьская в Сачковичах', places);
+    assert.ok(sachCase.some((p) => p.id === 'oktyabrskaya-sachkovichi'));
+    assert.equal(sachCase.some((p) => p.id === 'oktyabrskaya-klimovo'), false);
+  });
+
+  it('stores the Klimovo–Sachkovichi road between the requested endpoints', () => {
+    const road = places.roads.find((r) => r.id === 'klimovo-sachkovichi');
+    assert.ok(road.path.length >= 10);
+    assert.ok(Math.abs(road.path[0][0] - 52.3597) < 0.01);
+    assert.ok(Math.abs(road.path[road.path.length - 1][0] - 52.3497) < 0.01);
+    const pair = places.roads.find((r) => r.id === 'chernookovo-istopki');
+    assert.ok(pair && pair.path.length >= 2);
+    assert.ok(places.roads.length > 50);
+  });
+
+  it('highlights a settlement in red for stop-wheels without a road pair', () => {
+    const state = parseOne('Сачковичи СТОП КОЛЁСА');
+    assert.equal(state.allClear, false);
+    assert.equal(state.active.length, 1);
+    assert.equal(state.active[0].highlight, 'settlement_red');
+    assert.equal(state.active[0].placeId, 'sachkovichi');
+    assert.equal(state.active[0].roadId, null);
+    assert.ok(state.active[0].radius >= 800);
+  });
+
+  it('treats FPV отбой anywhere as a full all-clear and never as a threat', () => {
+    [
+      'ФПВ Отбой......',
+      'Отбой ФПВ',
+      'ФПВ отбой......',
+      'ОТБОЙ!',
+      'ОТБОЙ ФПВ',
+      'ФПВ Отбой'
+    ].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, {}), 'all_clear', text);
+      const state = parseOne(text);
+      assert.equal(state.allClear, true, text);
+      assert.equal(state.active.length, 0, text);
+    });
+
+    const cleared = parser.parsePosts([
+      { id: 'a1', text: 'Сачковичи СТОП КОЛЁСА', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'a2', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-29T10:05:00.000Z' },
+      { id: 'a3', text: 'ФПВ Отбой......', createdAt: '2026-12-29T10:06:00.000Z' }
+    ], places);
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.active.length, 0);
+  });
+
+  it('highlights only the road stretch between two named settlements', () => {
+    const pair = parseOne('Чернооково, Истопки СТОП КОЛЕСА!');
+    assert.equal(pair.active[0].roadId, 'chernookovo-istopki');
+    assert.equal(pair.active[0].highlight, 'road_dash');
+    assert.notEqual(pair.active[0].roadId, 'klimovo-chernookovo');
+    assert.ok(pair.active[0].roadPath.length >= 2);
+    const lats = pair.active[0].roadPath.map((pt) => pt[0]);
+    assert.ok(Math.min(...lats) > 52.40);
+
+    const highway = parseOne('трасса Климово – Новозыбков СТОП КОЛЕСА');
+    assert.equal(highway.active[0].roadId, 'klimovo-novozybkov');
+
+    const road = parseOne('дорога Климово Сачковичи СТОП КОЛЕСА');
+    assert.equal(road.active[0].roadId, 'klimovo-sachkovichi');
+
+    const movement = parseOne('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!');
+    assert.equal(movement.active[0].roadId, 'klimovo-sachkovichi');
+    assert.equal(parser.threatTypeOf('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!', {}), 'ambush');
+  });
+
+  it('draws a dashed yellow ambush circle when a zhdun sits in a settlement', () => {
+    const state = parseOne('возможно села ждуном в Сачковичи');
+    assert.equal(state.active[0].kind, 'ambush');
+    assert.equal(state.active[0].highlight, 'ambush_circle');
+    assert.equal(state.active[0].placeId, 'sachkovichi');
+    assert.equal(state.active[0].roadPath, null);
+    assert.equal(state.active[0].untilClear, true);
+
+    const live = parseOne('Возможно села ЖДУНОМ в Чернооково!!!!');
+    assert.equal(live.active[0].highlight, 'ambush_circle');
+    assert.equal(live.active[0].placeId, 'chernookovo');
+    assert.equal(live.active[0].untilClear, true);
+  });
+
+  it('parses the 29 Dec live EDDS posts without false threats', () => {
+    const cases = [
+      ['ФПВ от Брахлова в сторону Чернооково', 'fpv', 'chernookovo'],
+      ['ФПВ от Брахлова в сторону Чернооково.....', 'fpv', 'chernookovo'],
+      ['ФПВ в Сачковичах.......', 'fpv', 'sachkovichi'],
+      ['ФПВ движется в сторону Брахлова', 'fpv', 'brakhlov'],
+      ['ОТБОЙ ФПВ', 'all_clear', null],
+      ['ФПВ в сторону Нового Ропска', 'fpv', 'novy-ropsk'],
+      ['ФПВ в направлении Нового Ропска', 'fpv', 'novy-ropsk'],
+      ['На данный момент фиксации ФПВ нет.', 'all_clear', null],
+      ['ФПВ Отбой......', 'all_clear', null],
+      ['Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!', 'ambush', 'klimovo-sachkovichi'],
+      ['Чернооково, Истопки СТОП КОЛЕСА!', 'ambush', 'chernookovo-istopki'],
+      ['Трасса Истопки Ченооково СТОП ДВИЖЕНИЕ возможно ждун!!!!!', 'ambush', 'chernookovo-istopki']
+    ];
+    cases.forEach(([text, kind, placeOrRoad]) => {
+      assert.equal(parser.threatTypeOf(text, {}), kind, text);
+      const state = parseOne(text);
+      if (kind === 'all_clear') {
+        assert.equal(state.allClear, true, text);
+        return;
+      }
+      const item = state.feedItems[0];
+      const roadIds = new Set(places.roads.map((r) => r.id));
+      if (placeOrRoad && roadIds.has(placeOrRoad)) {
+        assert.equal(item.roadId, placeOrRoad, text);
+      } else if (placeOrRoad) {
+        assert.equal(item.placeId, placeOrRoad, text);
+      }
+    });
+  });
+});
