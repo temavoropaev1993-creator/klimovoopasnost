@@ -624,7 +624,82 @@
   function formatPostTime(iso) {
     const d = iso ? new Date(iso) : new Date();
     if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleString('ru-RU', {
+      timeZone: 'Europe/Moscow',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }
+
+  const MOSCOW_TZ = 'Europe/Moscow';
+
+  function moscowDateKey(value) {
+    const d = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: MOSCOW_TZ,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(d);
+  }
+
+  function moscowClock(value) {
+    const d = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('ru-RU', {
+      timeZone: MOSCOW_TZ,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(d);
+  }
+
+  function pluralRu(n, one, few, many) {
+    const abs = Math.abs(Number(n) || 0) % 100;
+    const last = abs % 10;
+    if (abs > 10 && abs < 20) return many;
+    if (last === 1) return one;
+    if (last >= 2 && last <= 4) return few;
+    return many;
+  }
+
+  function isThreatSummaryItem(item) {
+    if (!item) return false;
+    const kind = item.kind || item.threatType;
+    return kind === 'fpv' || kind === 'uav' || kind === 'ambush';
+  }
+
+  function isAllClearSummaryItem(item) {
+    if (!item) return false;
+    return item.kind === 'all_clear' || item.kind === 'all_clear_local' || item.allClear === true || item.localClear === true;
+  }
+
+  function summarizeToday(feedItems, now) {
+    const nowMs = now == null ? Date.now() : (typeof now === 'number' ? now : Date.parse(now));
+    const today = moscowDateKey(Number.isFinite(nowMs) ? nowMs : Date.now());
+    const items = Array.isArray(feedItems) ? feedItems : [];
+    const todayItems = items.filter((item) => item && moscowDateKey(item.createdAt) === today);
+    const threats = todayItems.filter(isThreatSummaryItem);
+    const clears = todayItems.filter(isAllClearSummaryItem);
+    threats.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+    clears.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+    if (!threats.length) {
+      return {
+        count: 0,
+        lastThreatAt: null,
+        lastClearAt: clears[0] ? clears[0].createdAt : null,
+        text: 'Сегодня тревог не было'
+      };
+    }
+    const lastThreatAt = threats[0].createdAt || null;
+    const lastClearAt = clears[0] ? clears[0].createdAt : null;
+    let text = 'Сегодня: ' + threats.length + ' ' + pluralRu(threats.length, 'тревога', 'тревоги', 'тревог');
+    if (lastThreatAt) text += ' · последняя в ' + moscowClock(lastThreatAt);
+    if (lastClearAt) text += ' · последний отбой в ' + moscowClock(lastClearAt);
+    return { count: threats.length, lastThreatAt, lastClearAt, text };
   }
 
   function zoneKey(item) {
@@ -968,11 +1043,13 @@
 
   function parseFeed(payload, db) {
     const posts = payload && Array.isArray(payload.posts) ? payload.posts : [];
-    const fetched = payload && payload.fetchedAt ? Date.parse(payload.fetchedAt) : NaN;
-    const state = parsePosts(posts, db, { now: Number.isFinite(fetched) ? fetched : Date.now() });
+    // TTL always uses the current clock: stored history may keep an old fetchedAt
+    // because the bucket file is rewritten only when posts change.
+    const state = parsePosts(posts, db, { now: Date.now() });
     state.channel = payload && payload.channel ? payload.channel : null;
     state.fetchedAt = payload && payload.fetchedAt ? payload.fetchedAt : null;
     state.source = payload && payload.source ? payload.source : null;
+    state.daySummary = summarizeToday(state.feedItems, Date.now());
     return state;
   }
 
@@ -982,6 +1059,9 @@
     findRoad,
     parsePosts,
     parseFeed,
+    summarizeToday,
+    moscowDateKey,
+    moscowClock,
     LIVE_FPV_TTL_MS,
     AMBUSH_TTL_MS,
     threatTypeOf: function (text, post) { return threatTypeOf(normalizeText(text), post || {}); }

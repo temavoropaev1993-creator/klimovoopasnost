@@ -884,3 +884,160 @@ describe('zone lifetimes and reply all-clear', () => {
     assert.equal(state.allClear, true);
   });
 });
+
+describe('history merge, daily summary and replay', () => {
+  const originalBucket = process.env.HISTORY_BUCKET;
+  const originalObject = process.env.HISTORY_OBJECT;
+  const originalFetch = globalThis.fetch;
+
+  after(() => {
+    if (originalBucket == null) delete process.env.HISTORY_BUCKET;
+    else process.env.HISTORY_BUCKET = originalBucket;
+    if (originalObject == null) delete process.env.HISTORY_OBJECT;
+    else process.env.HISTORY_OBJECT = originalObject;
+    globalThis.fetch = originalFetch;
+    proxy.resetCache();
+  });
+
+  it('dedupes by id, keeps newer updatedAt edits and trims posts older than 48 hours', () => {
+    const now = Date.parse('2026-12-29T18:00:00.000Z');
+    const stored = [
+      { id: 'keep-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-28T20:00:00.000Z', updatedAt: '2026-12-28T20:00:00.000Z' },
+      { id: 'edit-me', text: 'ФПВ в Чернооково', createdAt: '2026-12-29T10:00:00.000Z', updatedAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'too-old', text: 'ФПВ у ГГ', createdAt: '2026-12-27T10:00:00.000Z', updatedAt: '2026-12-27T10:00:00.000Z' }
+    ];
+    const live = [
+      { id: 'edit-me', text: 'ФПВ в Чернооково, уточнение', createdAt: '2026-12-29T10:00:00.000Z', updatedAt: '2026-12-29T10:40:00.000Z' },
+      { id: 'new-1', text: 'Отбой!', createdAt: '2026-12-29T11:00:00.000Z', updatedAt: '2026-12-29T11:00:00.000Z' },
+      { id: 'keep-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-28T20:00:00.000Z', updatedAt: '2026-12-28T20:00:00.000Z' }
+    ];
+    const merged = proxy.mergeHistoryPosts(stored, live, now);
+    assert.deepEqual(merged.map((p) => p.id), ['new-1', 'edit-me', 'keep-old']);
+    assert.equal(merged.find((p) => p.id === 'edit-me').text, 'ФПВ в Чернооково, уточнение');
+    assert.equal(merged.some((p) => p.id === 'too-old'), false);
+    assert.equal(proxy.historyChanged(stored, merged), true);
+    assert.equal(proxy.historyChanged(merged, merged.slice()), false);
+  });
+
+  it('counts today threat messages in Moscow time and ignores all-clear and info', () => {
+    const feedItems = [
+      { id: 't1', kind: 'fpv', createdAt: '2026-12-29T16:12:00.000Z', text: 'ФПВ в Сачковичах' },
+      { id: 't2', kind: 'uav', createdAt: '2026-12-29T15:00:00.000Z', text: 'БПЛА в районе Чуровичей' },
+      { id: 't3', kind: 'ambush', createdAt: '2026-12-29T14:00:00.000Z', text: 'сидит ждун' },
+      { id: 't4', kind: 'fpv', createdAt: '2026-12-29T13:00:00.000Z', text: 'Сачковичи СТОП КОЛЁСА' },
+      { id: 't5', kind: 'fpv', createdAt: '2026-12-29T12:00:00.000Z', text: 'ФПВ возможно в Климово' },
+      { id: 'c1', kind: 'all_clear', createdAt: '2026-12-29T17:43:00.000Z', text: 'Чисто', allClear: true },
+      { id: 'c2', kind: 'all_clear', createdAt: '2026-12-29T11:00:00.000Z', text: 'На данный момент фиксации ФПВ нет.', allClear: true },
+      { id: 'i1', kind: 'info', createdAt: '2026-12-29T10:00:00.000Z', text: 'Сводка' },
+      { id: 's1', kind: 'strike', createdAt: '2026-12-29T16:30:00.000Z', text: 'попала в машину' },
+      { id: 'y1', kind: 'fpv', createdAt: '2026-12-28T16:12:00.000Z', text: 'ФПВ вчера' }
+    ];
+    const summary = parser.summarizeToday(feedItems, '2026-12-29T18:00:00.000Z');
+    assert.equal(summary.count, 5);
+    assert.equal(summary.text, 'Сегодня: 5 тревог · последняя в 19:12 · последний отбой в 20:43');
+
+    const empty = parser.summarizeToday([
+      { id: 'c3', kind: 'all_clear', createdAt: '2026-12-29T17:43:00.000Z', text: 'Чисто', allClear: true }
+    ], '2026-12-29T18:00:00.000Z');
+    assert.equal(empty.count, 0);
+    assert.equal(empty.text, 'Сегодня тревог не было');
+  });
+
+  it('does not keep stale map zones from history older than TTL', () => {
+    const now = Date.now();
+    const oldFpv = new Date(now - 2 * 60 * 60 * 1000).toISOString();
+    const oldZhdun = new Date(now - 6 * 60 * 60 * 1000).toISOString();
+    const liveFpv = new Date(now - 10 * 60 * 1000).toISOString();
+    const state = parser.parseFeed({
+      ok: true,
+      fetchedAt: oldFpv,
+      posts: [
+        { id: 'live-fpv', text: 'ФПВ в Сачковичах', createdAt: liveFpv },
+        { id: 'old-fpv', text: 'ФПВ в Чернооково', createdAt: oldFpv },
+        { id: 'old-zhdun', text: 'Возможно села ЖДУНОМ в Истопках', createdAt: oldZhdun }
+      ]
+    }, places);
+    assert.equal(state.feedItems.length, 3);
+    assert.equal(state.active.some((z) => z.postId === 'old-fpv' || z.id === 'old-fpv'), false);
+    assert.equal(state.active.some((z) => z.kind === 'ambush'), false);
+    assert.equal(state.active.some((z) => z.placeId === 'sachkovichi'), true);
+  });
+
+  it('replays all-clear in chronological order even when history JSON is newest first', () => {
+    const now = Date.now();
+    const t1 = new Date(now - 30 * 60 * 1000).toISOString();
+    const t2 = new Date(now - 20 * 60 * 1000).toISOString();
+    const t3 = new Date(now - 10 * 60 * 1000).toISOString();
+    const state = parser.parseFeed({
+      ok: true,
+      fetchedAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+      posts: [
+        { id: 'h3', text: 'Чисто', createdAt: t3 },
+        { id: 'h2', text: 'ФПВ в Чернооково', createdAt: t2 },
+        { id: 'h1', text: 'Возможно села ЖДУНОМ в Сачковичи', createdAt: t1 }
+      ]
+    }, places);
+    assert.equal(state.feedItems[0].kind, 'all_clear');
+    assert.equal(state.allClear, true);
+    assert.equal(state.active.length, 0);
+    assert.equal(state.feedItems.length, 3);
+
+    const replay = parser.parseFeed({
+      ok: true,
+      posts: [
+        { id: 'n3', text: 'ФПВ в Климово', createdAt: t3 },
+        { id: 'n2', text: 'Отбой!', createdAt: t2 },
+        { id: 'n1', text: 'ФПВ в Сачковичах', createdAt: t1 }
+      ]
+    }, places);
+    assert.equal(replay.allClear, false);
+    assert.equal(replay.active.some((z) => z.placeId === 'klimovo'), true);
+    assert.equal(replay.active.some((z) => z.placeId === 'sachkovichi'), false);
+  });
+
+  it('syncs history to Object Storage only when posts change', async () => {
+    process.env.HISTORY_BUCKET = 'klimovo-history-test';
+    process.env.HISTORY_OBJECT = 'feed.json';
+    proxy.resetCache();
+
+    const stored = {
+      ok: true,
+      source: 'https://max.ru/channel_eddsklim',
+      fetchedAt: '2026-12-28T10:00:00.000Z',
+      channel: { title: 'Центр ЕДДС', participantsCount: 1 },
+      posts: [
+        { id: 'stored-1', text: 'ФПВ в Сачковичах', createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), link: 'https://max.ru/channel_eddsklim', isForward: false }
+      ]
+    };
+    let puts = 0;
+    const storageFetch = async (url, opts) => {
+      assert.match(String(url), /storage\.yandexcloud\.net\/klimovo-history-test\/feed\.json/);
+      if (!opts || opts.method === 'GET') {
+        return { ok: true, status: 200, json: async () => stored };
+      }
+      puts += 1;
+      assert.equal(opts.method, 'PUT');
+      assert.equal(opts.headers['Cache-Control'], 'public, max-age=15');
+      const body = JSON.parse(opts.body);
+      assert.equal(body.posts.some((p) => p.id === 'stored-1'), true);
+      stored.posts = body.posts;
+      stored.fetchedAt = body.fetchedAt;
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    const maxFetch = async () => ({ ok: true, status: 200, text: async () => fixtureHtml });
+    const context = { token: { access_token: 'test-iam-token' } };
+
+    const first = await proxy.syncHistory(context, { fetchImpl: maxFetch, storageFetchImpl: storageFetch });
+    assert.equal(first.wrote, true);
+    assert.equal(puts, 1);
+    assert.ok(first.payload.posts.length > 1);
+
+    proxy.resetCache();
+    const second = await proxy.syncHistory(context, { fetchImpl: maxFetch, storageFetchImpl: storageFetch });
+    assert.equal(second.wrote, false);
+    assert.equal(puts, 1);
+
+    assert.equal(proxy.isTimerEvent({ messages: [{ event_metadata: { event_type: 'yandex.cloud.events.serverless.triggers.TimerMessage' } }] }), true);
+    assert.equal(proxy.isTimerEvent({ httpMethod: 'GET', headers: {} }), false);
+  });
+});
