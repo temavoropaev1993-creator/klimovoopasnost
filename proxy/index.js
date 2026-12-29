@@ -3,6 +3,9 @@
 const CHANNEL_URL = 'https://max.ru/channel_eddsklim';
 const CACHE_TTL_MS = 15 * 1000;
 const FETCH_TIMEOUT_MS = 12000;
+const HISTORY_KEEP_MS = 48 * 60 * 60 * 1000;
+const HISTORY_CACHE_CONTROL = 'public, max-age=15';
+const STORAGE_HOST = 'https://storage.yandexcloud.net';
 const ALLOWED_ORIGINS = [
   'https://klimovo.sourcecraft.site',
   'https://temavoropaev1993-creator.github.io'
@@ -362,7 +365,224 @@ async function loadPayload(options) {
   return payload;
 }
 
-async function handler(event) {
+function postStamp(post) {
+  return Date.parse((post && (post.updatedAt || post.createdAt)) || '') || Date.parse((post && post.createdAt) || '') || 0;
+}
+
+function postCreatedMs(post) {
+  return Date.parse((post && post.createdAt) || '') || Date.parse((post && post.updatedAt) || '') || 0;
+}
+
+function clonePost(post) {
+  if (!post || typeof post !== 'object') return null;
+  const item = {
+    id: post.id != null ? String(post.id) : '',
+    link: post.link ? String(post.link) : CHANNEL_URL,
+    createdAt: post.createdAt ? String(post.createdAt) : '',
+    updatedAt: post.updatedAt ? String(post.updatedAt) : (post.createdAt ? String(post.createdAt) : ''),
+    text: post.text != null ? String(post.text) : '',
+    isForward: !!post.isForward
+  };
+  if (post.forward && typeof post.forward === 'object') {
+    item.forward = {
+      channelTitle: post.forward.channelTitle ? String(post.forward.channelTitle) : '',
+      postLink: post.forward.postLink ? String(post.forward.postLink) : '',
+      publishDate: post.forward.publishDate ? String(post.forward.publishDate) : ''
+    };
+  }
+  if (post.replyTo) item.replyTo = post.replyTo;
+  return item.id ? item : null;
+}
+
+function mergeHistoryPosts(storedPosts, livePosts, now) {
+  const nowMs = Number.isFinite(now) ? now : Date.now();
+  const byId = new Map();
+
+  function consider(raw) {
+    const post = clonePost(raw);
+    if (!post) return;
+    const prev = byId.get(post.id);
+    if (!prev) {
+      byId.set(post.id, post);
+      return;
+    }
+    if (postStamp(post) >= postStamp(prev)) {
+      byId.set(post.id, Object.assign({}, prev, post));
+    }
+  }
+
+  (Array.isArray(storedPosts) ? storedPosts : []).forEach(consider);
+  (Array.isArray(livePosts) ? livePosts : []).forEach(consider);
+
+  const cutoff = nowMs - HISTORY_KEEP_MS;
+  const merged = Array.from(byId.values()).filter((post) => {
+    const created = postCreatedMs(post);
+    return !created || created >= cutoff;
+  });
+  merged.sort((a, b) => {
+    const tb = postCreatedMs(b);
+    const ta = postCreatedMs(a);
+    if (tb !== ta) return tb - ta;
+    return String(b.id).localeCompare(String(a.id));
+  });
+  return merged;
+}
+
+function historyFingerprint(posts) {
+  return (Array.isArray(posts) ? posts : []).map((post) => [
+    post && post.id,
+    post && post.updatedAt,
+    post && post.createdAt,
+    post && post.text
+  ].join('\t')).join('\n');
+}
+
+function historyChanged(prevPosts, nextPosts) {
+  return historyFingerprint(prevPosts) !== historyFingerprint(nextPosts);
+}
+
+function buildHistoryPayload(livePayload, posts, fetchedAt) {
+  return {
+    ok: true,
+    source: (livePayload && livePayload.source) || CHANNEL_URL,
+    fetchedAt: fetchedAt || (livePayload && livePayload.fetchedAt) || new Date().toISOString(),
+    channel: (livePayload && livePayload.channel) || { title: 'Центр ЕДДС', participantsCount: null },
+    posts: Array.isArray(posts) ? posts : []
+  };
+}
+
+function historyConfig() {
+  const bucket = String(process.env.HISTORY_BUCKET || '').trim();
+  if (!bucket) return null;
+  const objectKey = String(process.env.HISTORY_OBJECT || 'feed.json').trim() || 'feed.json';
+  return { bucket, objectKey };
+}
+
+function iamTokenFromContext(context) {
+  if (!context || context.token == null) return '';
+  const token = context.token;
+  if (typeof token === 'string') return token;
+  return token.access_token || token.accessToken || '';
+}
+
+function historyObjectUrl(cfg) {
+  const key = String(cfg.objectKey || 'feed.json').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  return STORAGE_HOST + '/' + encodeURIComponent(cfg.bucket) + '/' + key;
+}
+
+function isTimerEvent(event) {
+  if (!event || typeof event !== 'object') return false;
+  if (event.httpMethod || event.headers || event.Headers || event.requestContext) return false;
+  const messages = event.messages;
+  if (!Array.isArray(messages) || !messages.length) return false;
+  return messages.some((msg) => {
+    const type = msg && msg.event_metadata && msg.event_metadata.event_type;
+    return !type || /TimerMessage/i.test(String(type));
+  });
+}
+
+async function storageFetch(method, context, body, fetchImpl) {
+  const cfg = historyConfig();
+  if (!cfg) return { skipped: true };
+  const token = iamTokenFromContext(context);
+  if (!token) throw new Error('Нет IAM-токена функции: привяжите сервисный аккаунт с ролью storage.editor');
+  const doFetch = fetchImpl || globalThis.fetch;
+  const headers = {
+    Authorization: 'Bearer ' + token
+  };
+  if (method === 'PUT') {
+    headers['Content-Type'] = 'application/json; charset=utf-8';
+    headers['Cache-Control'] = HISTORY_CACHE_CONTROL;
+  }
+  const res = await doFetch(historyObjectUrl(cfg), {
+    method,
+    headers,
+    body: method === 'PUT' ? body : undefined
+  });
+  return res;
+}
+
+async function readStoredHistory(context, fetchImpl, options) {
+  if (!historyConfig()) return null;
+  const strict = options && options.strict;
+  try {
+    const res = await storageFetch('GET', context, null, fetchImpl);
+    if (!res || res.skipped) return null;
+    if (res.status === 404) return { missing: true, posts: [] };
+    if (!res.ok) throw new Error('Object Storage GET HTTP ' + res.status);
+    const payload = await res.json();
+    if (!payload || !Array.isArray(payload.posts)) {
+      if (strict) throw new Error('Повреждённый feed.json в бакете');
+      return null;
+    }
+    return payload;
+  } catch (err) {
+    if (strict) throw err;
+    return null;
+  }
+}
+
+async function writeStoredHistory(payload, context, fetchImpl) {
+  const body = JSON.stringify(payload);
+  const res = await storageFetch('PUT', context, body, fetchImpl);
+  if (!res || res.skipped) return false;
+  if (!res.ok) throw new Error('Object Storage PUT HTTP ' + res.status);
+  return true;
+}
+
+async function mergeLiveWithHistory(livePayload, context, options) {
+  const stored = await readStoredHistory(context, options && options.fetchImpl);
+  const now = Date.now();
+  const posts = mergeHistoryPosts(stored && stored.posts, livePayload && livePayload.posts, now);
+  const fetchedAt = (livePayload && livePayload.fetchedAt) || new Date(now).toISOString();
+  return buildHistoryPayload(livePayload, posts, fetchedAt);
+}
+
+async function syncHistory(context, options) {
+  const fetchImpl = options && options.fetchImpl;
+  const storageFetchImpl = (options && options.storageFetchImpl) || fetchImpl;
+  const live = await loadPayload({ force: true, fetchImpl });
+  if (!historyConfig()) {
+    return { payload: live, changed: false, wrote: false, storedCount: 0 };
+  }
+  const stored = await readStoredHistory(context, storageFetchImpl, { strict: true });
+  const now = Date.now();
+  const posts = mergeHistoryPosts(stored && stored.posts, live.posts, now);
+  const changed = !stored || stored.missing || historyChanged(stored.posts, posts);
+  const payload = buildHistoryPayload(live, posts, changed ? live.fetchedAt : ((stored && stored.fetchedAt) || live.fetchedAt));
+  let wrote = false;
+  if (changed) {
+    await writeStoredHistory(payload, context, storageFetchImpl);
+    wrote = true;
+  }
+  return { payload, changed, wrote, storedCount: stored && stored.posts ? stored.posts.length : 0 };
+}
+
+async function handler(event, context) {
+  if (isTimerEvent(event)) {
+    try {
+      const result = await syncHistory(context);
+      return {
+        statusCode: 200,
+        body: JSON.stringify({
+          ok: true,
+          timer: true,
+          wrote: result.wrote,
+          posts: result.payload.posts.length
+        })
+      };
+    } catch (err) {
+      return {
+        statusCode: 500,
+        body: JSON.stringify({
+          ok: false,
+          timer: true,
+          error: err && err.message ? err.message : 'history sync failed'
+        })
+      };
+    }
+  }
+
   const headers = (event && (event.headers || event.Headers)) || {};
   const origin = headerValue(headers, 'origin');
   const method = String((event && (event.httpMethod || event.method || event.requestContext && event.requestContext.http && event.requestContext.http.method)) || 'GET').toUpperCase();
@@ -375,17 +595,20 @@ async function handler(event) {
   }
 
   try {
-    const payload = await loadPayload();
+    const live = await loadPayload();
+    const payload = historyConfig() ? await mergeLiveWithHistory(live, context) : live;
     if (method === 'HEAD') {
       return { statusCode: 200, headers: corsHeaders(origin), body: '' };
     }
     return jsonResponse(200, origin, payload);
   } catch (err) {
     if (cache.payload) {
-      return jsonResponse(200, origin, Object.assign({}, cache.payload, {
+      const staleLive = Object.assign({}, cache.payload, {
         stale: true,
         warning: 'Канал MAX временно недоступен, отдан кэш'
-      }));
+      });
+      const payload = historyConfig() ? await mergeLiveWithHistory(staleLive, context) : staleLive;
+      return jsonResponse(200, origin, payload);
     }
     return jsonResponse(502, origin, {
       ok: false,
@@ -403,6 +626,14 @@ module.exports = {
   resetCache,
   corsHeaders,
   isAllowedOrigin,
+  mergeHistoryPosts,
+  historyChanged,
+  isTimerEvent,
+  syncHistory,
+  iamTokenFromContext,
+  historyConfig,
   CHANNEL_URL,
-  CACHE_TTL_MS
+  CACHE_TTL_MS,
+  HISTORY_KEEP_MS,
+  HISTORY_CACHE_CONTROL
 };
