@@ -773,6 +773,8 @@
     }
     function threatInfo(a) {
       if (a.threatType === 'info' || a.kind === 'info') return THREAT_TYPES.info;
+      if (a.strikeClear || a.kind === 'strike') return { id: 'clear', label: 'Сработал', icon: '🟢', moving: false };
+      if (a.localClear || a.kind === 'all_clear_local') return { id: 'clear', label: 'Отбой (местный)', icon: '🟢', moving: false };
       if (a.allClear || a.level === 'low') return THREAT_TYPES.clear;
       if (isAmbushAlert(a)) return THREAT_TYPES.ambush;
       const base = THREAT_TYPES[a.threatType] || THREAT_TYPES.fpv;
@@ -1736,7 +1738,7 @@
       div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}`;
       div.innerHTML = `
         <div class="alert-top">
-          <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])}</span>
+          <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
           ${ttlLabel ? `<span class="ttl-chip">${ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
@@ -1771,6 +1773,7 @@
       feedLog.unshift({
         level: a.level, threatType: a.threatType, kind: a.kind, place: a.place, text: a.text,
         time: a.time, source: a.source, url: a.url, allClear: !!a.allClear,
+        localClear: !!a.localClear, strikeClear: !!a.strikeClear,
         urgent: !!a.urgent, lat: a.lat, lon: a.lon, id: a.id
       });
       feedLog = feedLog.slice(0, MAX_ITEMS);
@@ -1981,6 +1984,8 @@
           source: item.source || 'Центр ЕДДС',
           url: item.url,
           allClear: !!item.allClear,
+          localClear: !!item.localClear,
+          strikeClear: !!item.strikeClear,
           lat: item.lat,
           lon: item.lon
         }, isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, null);

@@ -592,3 +592,181 @@ describe('new places, abbreviations and display rules', () => {
     assert.equal(cleared.active.length, 0);
   });
 });
+
+describe('чисто, спокойно, отработал and попала', () => {
+  it('treats bare чисто and спокойно as a full district all-clear', () => {
+    ['чисто', 'Чисто!', 'спокойно', 'Спокойно.', 'В районе чисто', 'По району спокойно'].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, {}), 'all_clear', text);
+      const state = parseOne(text);
+      assert.equal(state.allClear, true, text);
+      assert.equal(state.feedItems[0].allClear, true, text);
+    });
+
+    const cleared = parser.parsePosts([
+      { id: 'c1', text: 'Сачковичи СТОП КОЛЁСА', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'c2', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-29T10:05:00.000Z' },
+      { id: 'c3', text: 'чисто', createdAt: '2026-12-29T10:06:00.000Z' }
+    ], places);
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.active.length, 0);
+
+    const calm = parser.parsePosts([
+      { id: 'c4', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T11:00:00.000Z' },
+      { id: 'c5', text: 'спокойно', createdAt: '2026-12-29T11:05:00.000Z' }
+    ], places);
+    assert.equal(calm.allClear, true);
+    assert.equal(calm.active.length, 0);
+  });
+
+  it('treats named чисто and спокойно as a local all-clear', () => {
+    assert.equal(parser.threatTypeOf('Сачковичи чисто', {}), 'all_clear_local');
+    assert.equal(parser.threatTypeOf('Сачковичи спокойно', {}), 'all_clear_local');
+    assert.equal(parser.threatTypeOf('Чисто в Сачковичах', {}), 'all_clear_local');
+
+    const local = parser.parsePosts([
+      { id: 'l1', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'l2', text: 'ФПВ в Чернооково', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 'l3', text: 'Сачковичи чисто', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(local.feedItems[0].kind, 'all_clear_local');
+    assert.equal(local.feedItems[0].localClear, true);
+    assert.equal(local.active.some((z) => z.placeId === 'sachkovichi'), false);
+    assert.equal(local.active.some((z) => z.placeId === 'chernookovo'), true);
+
+    const calmLocal = parser.parsePosts([
+      { id: 'l4', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'l5', text: 'возможно села ждуном в Сачковичи', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 'l6', text: 'Сачковичи спокойно', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(calmLocal.feedItems[0].kind, 'all_clear_local');
+    assert.equal(calmLocal.active.length, 0);
+  });
+
+  it('keeps отбой as a full all-clear even when a place is named', () => {
+    assert.equal(parser.threatTypeOf('Сачковичи отбой', {}), 'all_clear');
+    const state = parser.parsePosts([
+      { id: 'o1', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'o2', text: 'ФПВ в Чернооково', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 'o3', text: 'Сачковичи отбой', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(state.allClear, true);
+    assert.equal(state.active.length, 0);
+  });
+
+  it('clears the Klimovo/stadium zone after отработал по вышке', () => {
+    assert.equal(parser.threatTypeOf('отработал по вышке', {}), 'strike');
+    assert.equal(parser.threatTypeOf('ФПВ отработала в Сачковичах', {}), 'strike');
+    assert.equal(parser.threatTypeOf('отработали', {}), 'strike');
+    assert.equal(parser.threatTypeOf('отработано', {}), 'strike');
+
+    const stadium = parser.parsePosts([
+      { id: 'w1', text: 'ФПВ в районе вышки на стадионе', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'w2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 'w3', text: 'отработал по вышке', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(stadium.feedItems[0].kind, 'strike');
+    assert.equal(stadium.feedItems[0].strikeClear, true);
+    assert.equal(stadium.active.some((z) => z.placeId === 'stadium'), false);
+    assert.equal(stadium.active.some((z) => z.placeId === 'sachkovichi'), true);
+    assert.equal(stadium.active.some((z) => z.kind === 'fpv' && z.placeId === 'klimovo'), false);
+
+    const klimovo = parser.parsePosts([
+      { id: 'w4', text: 'ФПВ в Климово', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'w5', text: 'отработал по вышке', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(klimovo.active.some((z) => z.placeId === 'klimovo'), false);
+
+    const sach = parser.parsePosts([
+      { id: 'w6', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'w7', text: 'ФПВ в Чернооково', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 'w8', text: 'ФПВ отработала в Сачковичах', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(sach.active.some((z) => z.placeId === 'sachkovichi'), false);
+    assert.equal(sach.active.some((z) => z.placeId === 'chernookovo'), true);
+    assert.equal(sach.feedItems[0].kind, 'strike');
+  });
+
+  it('clears only the latest FPV zone when попала в машину names no place', () => {
+    assert.equal(parser.threatTypeOf('попала в машину', {}), 'strike');
+    assert.equal(parser.threatTypeOf('попал', {}), 'strike');
+    assert.equal(parser.threatTypeOf('попали', {}), 'strike');
+    assert.equal(parser.threatTypeOf('попадание', {}), 'strike');
+
+    const state = parser.parsePosts([
+      { id: 'p1', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'p2', text: 'Дартс на подходе к Чернооково', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 'p3', text: 'попала в машину', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(state.feedItems[0].kind, 'strike');
+    assert.equal(state.feedItems[0].strikeClear, true);
+    assert.equal(state.active.some((z) => z.placeId === 'chernookovo'), false);
+    assert.equal(state.active.some((z) => z.placeId === 'sachkovichi'), true);
+    assert.equal(state.active.filter((z) => z.kind === 'fpv').length, 1);
+    assert.equal(state.feedItems[0].placeId, 'chernookovo');
+  });
+
+  it('does not create a threat zone from a strike message', () => {
+    const lone = parseOne('отработал по вышке');
+    assert.equal(lone.feedItems[0].kind, 'strike');
+    assert.equal(lone.active.length, 0);
+    assert.equal(lone.feedItems[0].feedOnly, false);
+
+    const hit = parseOne('попала в машину');
+    assert.equal(hit.feedItems[0].kind, 'strike');
+    assert.equal(hit.active.length, 0);
+  });
+
+  it('leaves a ждун zone in place after отработал or попала', () => {
+    const named = parser.parsePosts([
+      { id: 'z1', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'z2', text: 'ФПВ в районе вышки на стадионе', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 'z3', text: 'отработал по вышке', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(named.active.some((z) => z.kind === 'ambush' && z.placeId === 'chernookovo'), true);
+    assert.equal(named.active.some((z) => z.placeId === 'stadium'), false);
+
+    const unnamed = parser.parsePosts([
+      { id: 'z4', text: 'возможно села ждуном в Сачковичи', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 'z5', text: 'попала в машину', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(unnamed.active.length, 1);
+    assert.equal(unnamed.active[0].kind, 'ambush');
+    assert.equal(unnamed.active[0].placeId, 'sachkovichi');
+  });
+
+  it('does not treat сразу, средне or постоянно as a named abbreviation', () => {
+    assert.equal(parser.threatTypeOf('чисто сразу', {}), 'all_clear');
+    assert.equal(parser.threatTypeOf('спокойно, средне', {}), 'all_clear');
+    assert.equal(parser.threatTypeOf('без фиксаций сразу', {}), 'all_clear');
+    assert.equal(parser.matchPlaces('сразу', places).some((p) => p.id === 'stary-ropsk'), false);
+    assert.equal(parser.matchPlaces('средне', places).some((p) => p.id === 'stary-ropsk'), false);
+    assert.equal(parser.matchPlaces('постоянно', places).some((p) => p.id === 'post-sachkovichi'), false);
+
+    const state = parser.parsePosts([
+      { id: 's1', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:00:00.000Z' },
+      { id: 's2', text: 'ФПВ в районе СР', createdAt: '2026-12-29T10:01:00.000Z' },
+      { id: 's3', text: 'чисто сразу', createdAt: '2026-12-29T10:02:00.000Z' }
+    ], places);
+    assert.equal(state.feedItems[0].kind, 'all_clear');
+    assert.equal(state.allClear, true);
+  });
+
+  it('never lets ракетн messages clear FPV zones via the new words', () => {
+    assert.equal(parser.threatTypeOf('ОТБОЙ ракетной опасности, чисто', {}), 'info');
+    const state = parser.parsePosts([
+      { id: 'r1', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T10:00:00.000Z' },
+      {
+        id: 'r2',
+        text: 'ОТБОЙ ракетной опасности! На территории БРЯНСКОЙ ОБЛАСТИ. Спокойно.',
+        createdAt: '2026-12-29T10:05:00.000Z',
+        isForward: true,
+        forward: { channelTitle: 'МЧС Брянской области' }
+      },
+      { id: 'r3', text: 'ракетная опасность, отработали ПВО', createdAt: '2026-12-29T10:06:00.000Z' }
+    ], places);
+    assert.equal(state.active.some((z) => z.placeId === 'sachkovichi'), true);
+    assert.equal(state.feedItems.find((item) => item.id === 'r2').kind, 'info');
+    assert.notEqual(state.feedItems.find((item) => item.id === 'r3').kind, 'strike');
+    assert.notEqual(state.feedItems.find((item) => item.id === 'r3').kind, 'all_clear');
+  });
+});

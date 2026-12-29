@@ -240,9 +240,21 @@
     return /(?:^|[^а-я0-9])отбой(?:$|[^а-я0-9])/.test(textNorm) || textNorm === 'отбой';
   }
 
+  function hasCalmWord(textNorm) {
+    return hasWord(textNorm, 'чисто') || hasWord(textNorm, 'спокойно');
+  }
+
+  function hasStrikeWord(textNorm) {
+    if (/(?:^|[^а-я0-9])отработ[а-я]*/.test(textNorm)) return true;
+    if (/(?:^|[^а-я0-9])попал(?:а|и|о)?(?:$|[^а-я0-9])/.test(textNorm)) return true;
+    if (/(?:^|[^а-я0-9])попадан/.test(textNorm)) return true;
+    return false;
+  }
+
   function isFullAllClear(textNorm) {
     if (/ракетн/.test(textNorm)) return false;
     if (hasOtboy(textNorm)) return true;
+    if (hasCalmWord(textNorm) && !hasNamedTarget(textNorm)) return true;
     if (/фиксац\w* (фпв|дартс\w*) нет/.test(textNorm)) return true;
     if (/на данный момент фиксац/.test(textNorm) && /нет/.test(textNorm)) return true;
     if (/без фиксац/.test(textNorm) && !hasNamedTarget(textNorm)) return true;
@@ -250,14 +262,24 @@
   }
 
   function hasNamedTarget(textNorm) {
-    return /(климово|сачкович|чернооков|ченооков|ропск|чурович|брахлов|сушан|любечан|юркович|хоромн|кириллов|истопк|могилев|плавн|солов|буда|куршанов|митьков|рудня|забрам|фоевич|шумилов|новозыбк|райпо|стадион|мираторг|октябрьск|школа|вокзал|военн|гг|нр|ср|вч|жд|пост)/.test(textNorm);
+    if (/(климово|сачкович|чернооков|ченооков|ропск|чурович|брахлов|сушан|любечан|юркович|хоромн|кириллов|истопк|могилев|плавн|солов|буда|куршанов|митьков|рудня|забрам|фоевич|шумилов|новозыбк|райпо|стадион|вышк|мираторг|октябрьск|школа|вокзал|военн)/.test(textNorm)) {
+      return true;
+    }
+    return ['гг', 'нр', 'ср', 'вч', 'жд', 'пост'].some((abbr) => hasWord(textNorm, abbr));
   }
 
   function isLocalAllClear(textNorm) {
     if (/ракетн/.test(textNorm)) return false;
     if (hasOtboy(textNorm)) return false;
+    if (hasCalmWord(textNorm) && hasNamedTarget(textNorm)) return true;
     if (/без фиксац/.test(textNorm) && hasNamedTarget(textNorm)) return true;
     return false;
+  }
+
+  function isStrikeClear(textNorm) {
+    if (/ракетн/.test(textNorm)) return false;
+    if (hasOtboy(textNorm) || hasCalmWord(textNorm)) return false;
+    return hasStrikeWord(textNorm);
   }
 
   function isStopWheels(textNorm) {
@@ -316,6 +338,7 @@
     if (isCorrection(textNorm)) return 'correction';
     if (isFullAllClear(textNorm) || (hasOtboy(textNorm) && !/ракетн/.test(textNorm))) return 'all_clear';
     if (isLocalAllClear(textNorm)) return 'all_clear_local';
+    if (isStrikeClear(textNorm)) return 'strike';
     if (isAmbush(textNorm)) return 'ambush';
     if (/бпла/.test(textNorm)) return 'uav';
     if (hasFpvWord(textNorm)) return 'fpv';
@@ -360,6 +383,71 @@
     if (a.id === b.id) return true;
     if (a.parent && a.parent === b.id) return true;
     if (b.parent && b.parent === a.id) return true;
+    return false;
+  }
+
+  const LANDMARK_SETTLEMENT = {
+    stadium: 'klimovo',
+    raipo: 'klimovo',
+    'school-1': 'klimovo',
+    'zhd-vokzal': 'klimovo',
+    'oktyabrskaya-klimovo': 'klimovo',
+    miratorg: 'sachkovichi',
+    'post-sachkovichi': 'sachkovichi',
+    'oktyabrskaya-sachkovichi': 'sachkovichi'
+  };
+
+  function placeRecord(id, db) {
+    if (!id) return null;
+    const data = placesDb(db);
+    return (data.places || []).find((p) => p.id === id) || ((data.roads || []).find((r) => r.id === id) ? { id: id, kind: 'road' } : null);
+  }
+
+  function settlementIdOf(place) {
+    if (!place) return null;
+    if (place.parent) return place.parent;
+    if (LANDMARK_SETTLEMENT[place.id]) return LANDMARK_SETTLEMENT[place.id];
+    if (place.kind === 'settlement' || place.kind === 'direction') return place.id;
+    return null;
+  }
+
+  function collectStrikeTargets(loc, db) {
+    const ids = new Set();
+    const names = new Set();
+    function addPlace(place) {
+      if (!place || !place.id || place.id === 'gg') return;
+      ids.add(place.id);
+      if (place.name) names.add(place.name);
+      const parentId = settlementIdOf(place);
+      if (parentId && parentId !== place.id) {
+        ids.add(parentId);
+        const parent = placeRecord(parentId, db);
+        if (parent && parent.name) names.add(parent.name);
+      }
+    }
+    (loc.matched || []).forEach(addPlace);
+    if (loc.place && loc.place.id && loc.place.kind !== 'settlement') addPlace(loc.place);
+    else if (loc.place && loc.matched && loc.matched.length) addPlace(loc.place);
+    if (loc.road) {
+      ids.add(loc.road.id);
+      names.add(loc.road.name);
+    }
+    (loc.zones || []).forEach((zone) => {
+      if (zone.placeId) ids.add(zone.placeId);
+      if (zone.place) names.add(zone.place);
+    });
+    return { ids, names };
+  }
+
+  function zoneCoveredByStrike(zone, targets, db) {
+    if (!zone) return false;
+    if (zone.placeId && targets.ids.has(zone.placeId)) return true;
+    if (zone.roadId && targets.ids.has(zone.roadId)) return true;
+    if (zone.place && targets.names.has(zone.place)) return true;
+    const zonePlace = placeRecord(zone.placeId, db);
+    const zoneSettlement = settlementIdOf(zonePlace) || (zonePlace && zonePlace.id);
+    if (zoneSettlement && targets.ids.has(zoneSettlement)) return true;
+    if (zonePlace && zonePlace.parent && targets.ids.has(zonePlace.parent)) return true;
     return false;
   }
 
@@ -487,11 +575,13 @@
       const dest = destinationSettlement();
       if (dest) place = dest;
       if (road && (towardOne || explicitRoad || twoSettlements)) usedRoad = road;
-    } else if (kind === 'all_clear_local') {
+    } else if (kind === 'all_clear_local' || kind === 'strike') {
       if (explicitRoad && pairRoad) {
         usedRoad = pairRoad;
         const mid = midpoint(pairRoad.path);
         place = { id: pairRoad.id, name: pairRoad.name, lat: mid[0], lon: mid[1], kind: 'road' };
+      } else if (landmarks.length) {
+        place = landmarks[0];
       } else if (settlements.length) {
         place = settlements[0];
       }
@@ -590,7 +680,7 @@
       const item = {
         id: post && post.id != null ? String(post.id) : '',
         kind,
-        threatType: kind === 'all_clear' || kind === 'all_clear_local' ? 'clear' : (kind === 'correction' ? 'fpv' : (kind === 'info' ? 'info' : kind)),
+        threatType: kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike' ? 'clear' : (kind === 'correction' ? 'fpv' : (kind === 'info' ? 'info' : kind)),
         text,
         place: loc.place.name,
         placeId: loc.place.id,
@@ -608,7 +698,8 @@
         isForward: !!(post && post.isForward),
         allClear: kind === 'all_clear',
         localClear: kind === 'all_clear_local',
-        level: kind === 'all_clear' || kind === 'all_clear_local' ? 'low' : (kind === 'info' ? 'low' : ((loc.zones || []).some((z) => z.level === 'high') ? 'high' : ((loc.zones || []).some((z) => z.level === 'medium') ? 'medium' : 'high'))),
+        strikeClear: kind === 'strike',
+        level: kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike' ? 'low' : (kind === 'info' ? 'low' : ((loc.zones || []).some((z) => z.level === 'high') ? 'high' : ((loc.zones || []).some((z) => z.level === 'medium') ? 'medium' : 'high'))),
         feedOnly: kind === 'info',
         darts: hasDartsWord(text)
       };
@@ -647,6 +738,41 @@
         clearAll();
         lastClearAt = createdAt;
         lastCorrectionTarget = null;
+      } else if (kind === 'strike') {
+        const named = !loc.unnamed;
+        if (named) {
+          const targets = collectStrikeTargets(loc, db);
+          item.clearPlaces = Array.from(targets.names);
+          item.clearIds = Array.from(targets.ids);
+          for (let i = active.length - 1; i >= 0; i -= 1) {
+            const z = active[i];
+            if (z.kind === 'ambush' || z.untilClear) continue;
+            if (z.kind !== 'fpv' && z.kind !== 'uav') continue;
+            if (zoneCoveredByStrike(z, targets, db)) active.splice(i, 1);
+          }
+        } else {
+          for (let i = active.length - 1; i >= 0; i -= 1) {
+            const z = active[i];
+            if (z.kind === 'fpv') {
+              item.place = z.place;
+              item.placeId = z.placeId;
+              item.lat = z.lat;
+              item.lon = z.lon;
+              item.clearPlaces = [z.place];
+              item.clearIds = [z.placeId];
+              active.splice(i, 1);
+              break;
+            }
+          }
+        }
+        if (loc.unnamed && !(item.clearIds && item.clearIds.length)) {
+          item.place = 'Климовский район';
+          item.placeId = null;
+          item.lat = null;
+          item.lon = null;
+        }
+        item.feedOnly = false;
+        item.zones = [];
       } else if (kind === 'all_clear_local') {
         item.clearPlaces = [loc.place.name];
         item.clearIds = [loc.place.id];
