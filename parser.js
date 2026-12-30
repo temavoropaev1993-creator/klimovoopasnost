@@ -506,6 +506,12 @@
     направляйтесь: 1, ближайшее: 1, укрытие: 1, безопасное: 1, место: 1, климовский: 1,
     отработала: 1, отработал: 1, отработали: 1, отработано: 1, попала: 1, попал: 1,
     подавлен: 1, подавлена: 1, подавлены: 1, подавлено: 1,
+    уничтожен: 1, уничтожена: 1, уничтожены: 1, уничтожено: 1, уничтожили: 1,
+    сбит: 1, сбита: 1, сбиты: 1, сбито: 1, сбили: 1,
+    поражен: 1, поражена: 1, поражены: 1, поражено: 1,
+    ликвидирован: 1, ликвидирована: 1, ликвидированы: 1, ликвидировано: 1,
+    нейтрализован: 1, нейтрализована: 1, нейтрализованы: 1, нейтрализовано: 1,
+    приземлен: 1, приземлена: 1, задавлен: 1, задавлена: 1,
     попали: 1, попадание: 1, сирена: 1, включена: 1, пожалуйста: 1, обратную: 1, связь: 1,
     населенным: 1, пунктам: 1, слышит: 1, центр: 1, доводим: 1, информацию: 1, используемых: 1,
     частотах: 1, районах: 1, области: 1, стор: 1, тоже: 1, также: 1, фиксируется: 1, еще: 1,
@@ -636,11 +642,15 @@
     return /(?:^|[^а-я0-9])отработ[а-я]*/.test(textNorm);
   }
 
+  function hasDestroyedWord(textNorm) {
+    return /(?:^|[^а-я0-9])(?:уничтожен(?:а|ы|о)?|уничтожили|сбит(?:а|ы|о)?|сбили|поражен(?:а|ы|о)?|ликвидирован(?:а|ы|о)?|нейтрализован(?:а|ы|о)?|приземлен(?:а)?|задавлен(?:а)?)(?:$|[^а-я0-9])/.test(textNorm);
+  }
+
   function isFpvRedClear(textNorm) {
     if (isMissileText(textNorm)) return false;
     if (hasOtboy(textNorm) || hasCalmWord(textNorm) || hasNoFixationPhrase(textNorm)) return false;
     if (!hasFpvWord(textNorm)) return false;
-    return hasSuppressedWord(textNorm) || hasWorkedOffWord(textNorm);
+    return hasSuppressedWord(textNorm) || hasWorkedOffWord(textNorm) || hasDestroyedWord(textNorm);
   }
 
   function isStrikeClear(textNorm) {
@@ -811,12 +821,6 @@
     return { ids, names };
   }
 
-  function isRedFpvZone(zone) {
-    if (!zone) return false;
-    if (zone.kind !== 'fpv') return false;
-    return zone.level !== 'medium';
-  }
-
   function zoneCoveredByStrike(zone, targets, db) {
     if (!zone) return false;
     if (zone.placeId && targets.ids.has(zone.placeId)) return true;
@@ -827,6 +831,30 @@
     if (zoneSettlement && targets.ids.has(zoneSettlement)) return true;
     if (zonePlace && zonePlace.parent && targets.ids.has(zonePlace.parent)) return true;
     return false;
+  }
+
+  function isFpvClearableZone(zone) {
+    if (!zone) return false;
+    if (zone.kind === 'ambush' || zone.untilClear) return false;
+    return zone.kind === 'fpv' || zone.kind === 'uav';
+  }
+
+  function zoneCoveredByFpvClear(zone, targets, db) {
+    if (!isFpvClearableZone(zone)) return false;
+    if (zoneCoveredByStrike(zone, targets, db)) return true;
+    if (zone.roadFrom && targets.ids.has(zone.roadFrom)) return true;
+    if (zone.roadTo && targets.ids.has(zone.roadTo)) return true;
+    return false;
+  }
+
+  function clearFpvEpisode(active, feedChrono, atMs, takeZone) {
+    const episodeIds = new Set(collectFpvEpisodeIds(feedChrono));
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      const z = active[i];
+      if (!isFpvClearableZone(z)) continue;
+      if (episodeIds.has(zonePostId(z))) takeZone(i, atMs, 'снято отбоем');
+    }
+    return episodeIds;
   }
 
   function settlementRadius(place) {
@@ -1547,12 +1575,7 @@
         item.placeId = null;
         lastCorrectionTarget = null;
       } else if (dashClear) {
-        const episodeIds = new Set(collectFpvEpisodeIds(feedChrono));
-        for (let i = active.length - 1; i >= 0; i -= 1) {
-          const z = active[i];
-          if (z.kind !== 'fpv' && z.kind !== 'uav') continue;
-          if (episodeIds.has(zonePostId(z))) takeZone(i, eventAt, 'снято отбоем');
-        }
+        const episodeIds = clearFpvEpisode(active, feedChrono, eventAt, takeZone);
         const names = [];
         feedChrono.forEach((prev) => {
           if (episodeIds.has(String(prev.id))) names.push.apply(names, titlePlacesFromItem(prev));
@@ -1612,6 +1635,7 @@
       } else if (kind === 'all_clear_local' && isFpvRedClear(textNorm)) {
         item.fpvRedClear = true;
         item.localClear = true;
+        item.threatType = 'fpv';
         item.clearPlaces = [];
         item.clearIds = [];
         item.unknownPlaces = leftoverPlaceTokens(text, db);
@@ -1624,31 +1648,45 @@
           if (z.place) item.clearPlaces.push(z.place);
           if (z.placeId) item.clearIds.push(z.placeId);
         });
-        const named = item.clearIds.length > 0 || loc.matched.some((p) => p && p.id && p.id !== 'gg');
+        const named = item.clearIds.length > 0
+          || loc.matched.some((p) => p && p.id && p.id !== 'gg')
+          || item.unknownPlaces.length > 0;
         if (named) {
           const targets = collectStrikeTargets(loc, db);
           item.clearPlaces = Array.from(new Set(item.clearPlaces.concat(Array.from(targets.names))));
           item.clearIds = Array.from(new Set(item.clearIds.concat(Array.from(targets.ids))));
-          if (loc.place && loc.place.name) item.place = loc.matched.length > 1
-            ? loc.matched.filter((p) => p && p.id !== 'gg').map((p) => p.name).join(', ')
-            : loc.place.name;
+          if (item.unknownPlaces.length && !loc.matched.some((p) => p && p.id && p.id !== 'gg')) {
+            item.place = item.unknownPlaces[0];
+            item.placeId = null;
+            item.lat = null;
+            item.lon = null;
+          } else if (loc.place && loc.place.name) {
+            item.place = loc.matched.length > 1
+              ? loc.matched.filter((p) => p && p.id !== 'gg').map((p) => p.name).join(', ')
+              : loc.place.name;
+          }
           for (let i = active.length - 1; i >= 0; i -= 1) {
             const z = active[i];
-            if (!isRedFpvZone(z)) continue;
-            if (zoneCoveredByStrike(z, targets, db)) takeZone(i, eventAt, 'снято отбоем');
+            if (!isFpvClearableZone(z)) continue;
+            const unknownHit = unknownTokensMatch(z.unknownPlaces, item.unknownPlaces);
+            if (zoneCoveredByFpvClear(z, targets, db) || unknownHit) takeZone(i, eventAt, 'снято отбоем');
           }
         } else {
-          item.place = DISTRICT_UNKNOWN_PLACE;
+          const episodeIds = clearFpvEpisode(active, feedChrono, eventAt, takeZone);
+          const names = [];
+          feedChrono.forEach((prev) => {
+            if (episodeIds.has(String(prev.id))) names.push.apply(names, titlePlacesFromItem(prev));
+          });
+          item.place = formatClearTitle(names.length ? names : titlePlacesFromZones(clearedNow));
           item.placeId = null;
           item.lat = null;
           item.lon = null;
-          for (let i = active.length - 1; i >= 0; i -= 1) {
-            if (isRedFpvZone(active[i])) takeZone(i, eventAt, 'снято отбоем');
-          }
+          lastClearAt = createdAt;
         }
         item.feedOnly = false;
         item.zones = [];
         item.level = 'low';
+        lastCorrectionTarget = null;
       } else if (kind === 'all_clear_local') {
         item.clearPlaces = [];
         item.clearIds = [];

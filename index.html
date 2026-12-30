@@ -844,6 +844,7 @@
     function threatInfo(a) {
       if (a.threatType === 'info' || a.kind === 'info') return THREAT_TYPES.info;
       if (a.dashClear) return THREAT_TYPES.fpv;
+      if (a.fpvRedClear) return { id: 'fpv', label: 'Отбой', icon: FPV_QUAD_ICON, moving: false };
       if (a.strikeClear || a.kind === 'strike') return { id: 'clear', label: 'Сработал', icon: '🟢', moving: false };
       if (a.localClear || a.kind === 'all_clear_local') return { id: 'clear', label: 'Отбой (местный)', icon: '🟢', moving: false };
       if (a.allClear || a.level === 'low') return THREAT_TYPES.clear;
@@ -1946,13 +1947,13 @@
       const type = threatInfo(a);
       const div = document.createElement('div');
       const unknown = !!(a.unnamed || a.districtThreat);
-      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear ? ' dash-clear' : ''}${a.ttlGone ? ' expired' : ''}`;
+      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear || a.fpvRedClear ? ' dash-clear' : ''}${a.ttlGone ? ' expired' : ''}`;
       div.tabIndex = 0;
       div.setAttribute('role', 'button');
       if (a.id) div.dataset.feedId = String(a.id);
       div.innerHTML = `
         <div class="alert-top">
-          <span class="badge ${a.level}">${a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
+          <span class="badge ${a.level}">${a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.fpvRedClear ? 'ОТБОЙ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level]))))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
           ${unknown ? '<span class="ttl-chip place-chip">место не определено</span>' : ''}
@@ -2013,6 +2014,7 @@
         level: a.level, threatType: a.threatType, kind: a.kind, place: a.place, text: a.text,
         time: a.time, source: a.source, url: a.url, allClear: !!a.allClear,
         localClear: !!a.localClear, strikeClear: !!a.strikeClear, dashClear: !!a.dashClear,
+        fpvRedClear: !!a.fpvRedClear,
         urgent: !!a.urgent, lat: a.lat, lon: a.lon, id: a.id
       });
       feedLog = feedLog.slice(0, cap);
@@ -2435,6 +2437,7 @@
         localClear: !!item.localClear,
         strikeClear: !!item.strikeClear,
         dashClear: !!item.dashClear,
+        fpvRedClear: !!item.fpvRedClear,
         lat: item.lat,
         lon: item.lon,
         unnamed: !!item.unnamed,
@@ -2510,7 +2513,7 @@
         const placeEl = card.querySelector('.place');
         const stale = (textEl && textEl.textContent !== String(item.text || ''))
           || (placeEl && placeEl.textContent !== String(item.place || ''))
-          || (!!item.dashClear !== card.classList.contains('dash-clear'));
+          || (!!(item.dashClear || item.fpvRedClear) !== card.classList.contains('dash-clear'));
         if (stale) {
           card.remove();
           knownCards.delete(feedItemId(item));
@@ -2558,6 +2561,7 @@
         level: item.level, threatType: item.threatType, kind: item.kind, place: item.place, text: item.text,
         time: item.time, source: item.source, url: item.url, allClear: !!item.allClear,
         localClear: !!item.localClear, strikeClear: !!item.strikeClear, dashClear: !!item.dashClear,
+        fpvRedClear: !!item.fpvRedClear,
         urgent: !!item.urgent, lat: item.lat, lon: item.lon, id: item.id
       }));
       total = items.length;

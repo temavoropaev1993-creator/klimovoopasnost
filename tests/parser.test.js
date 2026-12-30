@@ -1358,7 +1358,7 @@ describe('30 Dec live all-clear: подавлена, отработала, по�
     assert.equal(afterNoFix.lastClearAt, '2026-12-30T09:21:08.411Z');
   });
 
-  it('treats FPV plus отбой, подавлена or отработала as a red-zone clear, never as a new threat', () => {
+  it('treats FPV plus отбой, подавлена or отработала as an FPV clear, never as a new threat', () => {
     [
       'ФПВ отбой',
       'фпв отбой',
@@ -1406,8 +1406,7 @@ describe('30 Dec live all-clear: подавлена, отработала, по�
       { id: 'b4', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-30T09:03:00.000Z' },
       { id: 'b5', text: 'ФПВ подавлена', createdAt: '2026-12-30T09:04:00.000Z' }
     ], places, { now: '2026-12-30T09:05:00.000Z' });
-    assert.equal(unnamed.active.some((z) => z.kind === 'fpv' && z.level === 'high'), false);
-    assert.equal(unnamed.active.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
+    assert.equal(unnamed.active.some((z) => z.kind === 'fpv' || z.kind === 'uav'), false);
     assert.equal(unnamed.active.some((z) => z.kind === 'ambush'), true);
 
     const worked = parser.parsePosts([
@@ -2008,5 +2007,123 @@ describe('stop-wheels between settlements draws circles and a road stretch', () 
       { id: 'sr4', text: 'Чисто', createdAt: '2026-12-30T10:35:00.000Z' }
     ], places, { now: '2026-12-30T10:35:00.000Z' });
     assert.equal(cleared.active.length, 0);
+  });
+});
+
+describe('FPV уничтожена and other down words are all-clear', () => {
+  const LIVE_DESTROYED_SEQUENCE = [
+    { id: 'u-ropsk', createdAt: '2026-12-30T11:21:00.257Z', text: 'ФПВ с Н Ропска на Ст Ропск' },
+    { id: 'u-krap', createdAt: '2026-12-30T11:41:43.898Z', text: 'в напр Крапивна идет ФПВ' },
+    { id: 'u-stop-kk', createdAt: '2026-12-30T11:42:49.961Z', text: 'Стоп Колеса Крапивна Климово' },
+    { id: 'u-stop-kc', createdAt: '2026-12-30T11:43:07.948Z', text: 'Стоп Колеса Климово Чуровичи' },
+    { id: 'u-nr', createdAt: '2026-12-30T11:56:48.708Z', text: 'в стор Нового Ропска идет ФПВ' },
+    { id: 'u-zhdun', createdAt: '2026-12-30T12:21:53.021Z', text: 'ждун на дороге в районе Крапивны!' },
+    { id: 'u-klim', createdAt: '2026-12-30T12:41:25.034Z', text: 'в ст Климово ФПВ Стоп Колеса' },
+    { id: 'u-down', createdAt: '2026-12-30T12:49:41.401Z', text: 'ФПВ уничтожена' }
+  ];
+
+  const DOWN_WORDS = [
+    'уничтожен', 'уничтожена', 'уничтожены', 'уничтожено', 'уничтожили',
+    'сбит', 'сбита', 'сбиты', 'сбито', 'сбили',
+    'поражен', 'поражена', 'поражены', 'поражено', 'поражён', 'поражёна',
+    'ликвидирован', 'ликвидирована', 'ликвидированы', 'ликвидировано',
+    'нейтрализован', 'нейтрализована', 'нейтрализованы', 'нейтрализовано',
+    'приземлен', 'приземлена', 'приземлён', 'приземлёна',
+    'задавлен', 'задавлена'
+  ];
+
+  it('replays the live 30 Dec sequence and leaves only the ждун after «ФПВ уничтожена»', () => {
+    const before = parser.parsePosts(LIVE_DESTROYED_SEQUENCE.slice(0, 7), places, { now: '2026-12-30T12:41:25.034Z' });
+    assert.equal(before.active.some((z) => z.kind === 'fpv' && z.level === 'high'), true);
+    assert.equal(before.active.some((z) => z.kind === 'fpv' && z.level === 'medium'), true);
+    assert.equal(before.active.some((z) => z.kind === 'ambush' && z.placeId === 'krapivna'), true);
+
+    const after = parser.parsePosts(LIVE_DESTROYED_SEQUENCE, places, { now: '2026-12-30T12:49:41.401Z' });
+    const card = after.feedItems.find((item) => item.id === 'u-down');
+    assert.equal(parser.threatTypeOf('ФПВ уничтожена', {}, places), 'all_clear_local');
+    assert.equal(card.kind, 'all_clear_local');
+    assert.equal(card.fpvRedClear, true);
+    assert.equal(card.localClear, true);
+    assert.equal(card.threatType, 'fpv');
+    assert.equal(card.text, 'ФПВ уничтожена');
+    assert.equal(after.active.some((z) => z.kind === 'fpv' || z.kind === 'uav'), false);
+    assert.equal(after.activeZones.some((z) => z.kind === 'fpv' || z.kind === 'uav'), false);
+    assert.equal(after.activeRoads.some((z) => z.kind === 'fpv' || z.kind === 'uav'), false);
+    assert.equal(after.active.some((z) => z.kind === 'ambush' && z.placeId === 'krapivna'), true);
+    assert.equal(after.feedItems.find((item) => item.id === 'u-zhdun').cardState, 'active');
+    assert.equal(after.allClear, false);
+  });
+
+  it('treats each down word with FPV as an all-clear, never as a new threat', () => {
+    DOWN_WORDS.forEach((word) => {
+      const text = 'ФПВ ' + word;
+      const kind = parser.threatTypeOf(text, {}, places);
+      assert.notEqual(kind, 'fpv', text);
+      assert.equal(kind, 'all_clear_local', text);
+      const lone = parser.parsePosts([
+        { id: 'w-' + word, text, createdAt: '2026-12-30T12:49:41.401Z' }
+      ], places, { now: '2026-12-30T12:49:41.401Z' });
+      assert.equal(lone.feedItems[0].kind, 'all_clear_local', text);
+      assert.equal(lone.feedItems[0].fpvRedClear, true, text);
+      assert.equal(lone.active.length, 0, text);
+    });
+  });
+
+  it('clears named red and yellow FPV zones and keeps unrelated places', () => {
+    const named = parser.parsePosts([
+      { id: 'n1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T12:00:00.000Z' },
+      { id: 'n2', text: 'Стоп Колеса Крапивна Климово', createdAt: '2026-12-30T12:01:00.000Z' },
+      { id: 'n3', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T12:02:00.000Z' },
+      { id: 'n4', text: 'ждун на дороге в районе Крапивны!', createdAt: '2026-12-30T12:03:00.000Z' },
+      { id: 'n5', text: 'ФПВ Крапивна уничтожена', createdAt: '2026-12-30T12:04:00.000Z' }
+    ], places, { now: '2026-12-30T12:05:00.000Z' });
+    assert.equal(named.active.some((z) => (z.kind === 'fpv' || z.kind === 'uav') && z.placeId === 'krapivna'), false);
+    assert.equal(named.active.some((z) => z.placeId === 'sachkovichi' && z.level === 'high'), true);
+    assert.equal(named.active.some((z) => z.kind === 'ambush' && z.placeId === 'krapivna'), true);
+    assert.equal(named.feedItems[0].kind, 'all_clear_local');
+    assert.equal(named.feedItems[0].fpvRedClear, true);
+  });
+
+  it('clears the latest FPV episode when no place is named, including yellow, and never the ждун or missile banner', () => {
+    const missileText = 'РАКЕТНАЯ ОПАСНОСТЬ! На территории БРЯНСКОЙ ОБЛАСТИ 30.12.2026! Запущена система оповещения.';
+    const unnamed = parser.parsePosts([
+      { id: 'e0', text: 'Чисто', createdAt: '2026-12-30T11:00:00.000Z' },
+      { id: 'e1', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T11:10:00.000Z' },
+      { id: 'e2', text: 'Климово стоп колеса', createdAt: '2026-12-30T11:11:00.000Z' },
+      { id: 'e3', text: 'в стор Нового Ропска идет ФПВ', createdAt: '2026-12-30T11:12:00.000Z' },
+      { id: 'e4', text: 'ждун на дороге в районе Крапивны!', createdAt: '2026-12-30T11:13:00.000Z' },
+      { id: 'e5', text: missileText, createdAt: '2026-12-30T11:14:00.000Z' },
+      { id: 'e6', text: 'ФПВ сбита', createdAt: '2026-12-30T11:15:00.000Z' }
+    ], places, { now: '2026-12-30T11:15:00.000Z' });
+    assert.equal(unnamed.active.some((z) => z.kind === 'fpv' || z.kind === 'uav'), false);
+    assert.equal(unnamed.active.some((z) => z.kind === 'ambush'), true);
+    assert.ok(unnamed.missileAlert);
+    assert.equal(unnamed.missileAlert.active, true);
+    assert.equal(unnamed.feedItems.find((item) => item.id === 'e1').ttlChip, 'снято отбоем');
+    assert.equal(unnamed.feedItems.find((item) => item.id === 'e2').ttlChip, 'снято отбоем');
+    assert.equal(unnamed.feedItems.find((item) => item.id === 'e3').ttlChip, 'снято отбоем');
+  });
+
+  it('makes unnamed подавлена and отработала clear the same FPV episode, including yellow', () => {
+    ['ФПВ подавлена', 'ФПВ отработала'].forEach((text, idx) => {
+      const state = parser.parsePosts([
+        { id: 'p' + idx + '-1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T09:00:00.000Z' },
+        { id: 'p' + idx + '-2', text: 'Климово стоп колеса', createdAt: '2026-12-30T09:01:00.000Z' },
+        { id: 'p' + idx + '-3', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-30T09:02:00.000Z' },
+        { id: 'p' + idx + '-4', text, createdAt: '2026-12-30T09:03:00.000Z' }
+      ], places, { now: '2026-12-30T09:04:00.000Z' });
+      assert.equal(state.active.some((z) => z.kind === 'fpv' || z.kind === 'uav'), false, text);
+      assert.equal(state.active.some((z) => z.kind === 'ambush'), true, text);
+      assert.equal(state.feedItems[0].fpvRedClear, true, text);
+    });
+  });
+
+  it('does not treat down words without FPV as a new threat or as an FPV all-clear', () => {
+    DOWN_WORDS.forEach((word) => {
+      const kind = parser.threatTypeOf(word, {}, places);
+      assert.notEqual(kind, 'fpv', word);
+      assert.notEqual(kind, 'all_clear', word);
+      assert.notEqual(kind, 'all_clear_local', word);
+    });
   });
 });
