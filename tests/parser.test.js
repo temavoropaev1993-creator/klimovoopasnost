@@ -661,7 +661,7 @@ describe('чисто, спокойно, отработал and попала', ()
 
   it('clears the Klimovo/stadium zone after отработал по вышке', () => {
     assert.equal(parser.threatTypeOf('отработал по вышке', {}), 'strike');
-    assert.equal(parser.threatTypeOf('ФПВ отработала в Сачковичах', {}), 'strike');
+    assert.equal(parser.threatTypeOf('ФПВ отработала в Сачковичах', {}, places), 'all_clear_local');
     assert.equal(parser.threatTypeOf('отработали', {}), 'strike');
     assert.equal(parser.threatTypeOf('отработано', {}), 'strike');
 
@@ -689,7 +689,7 @@ describe('чисто, спокойно, отработал and попала', ()
     ], places);
     assert.equal(sach.active.some((z) => z.placeId === 'sachkovichi'), false);
     assert.equal(sach.active.some((z) => z.placeId === 'chernookovo'), true);
-    assert.equal(sach.feedItems[0].kind, 'strike');
+    assert.equal(sach.feedItems[0].kind, 'all_clear_local');
   });
 
   it('clears only the latest FPV zone when попала в машину names no place', () => {
@@ -1297,5 +1297,261 @@ describe('audit fixes: unknown place, local чисто, incoming FPV, missile', 
     ], places, { now: '2026-12-30T10:33:35.289Z' });
     assert.equal(expired.missileAlert, null);
     assert.equal(parser.MISSILE_TTL_MS, 2 * 60 * 60 * 1000);
+  });
+});
+
+const LIVE_30_DEC_SEQUENCE = [
+  { id: '117874275667825250', createdAt: '2026-12-30T08:18:28.310Z', text: 'Фпв на Крапивне' },
+  { id: '117874300670400050', createdAt: '2026-12-30T08:24:49.819Z', text: 'На климово идет' },
+  { id: '117874300867870380', createdAt: '2026-12-30T08:24:52.832Z', text: 'Со стор Крапивна идет ФПВ' },
+  { id: '117874307177982820', createdAt: '2026-12-30T08:26:29.117Z', text: 'На Крапивне так же фиксируется фпв на волокне' },
+  { id: '117874325452295570', createdAt: '2026-12-30T08:31:07.961Z', text: 'По ФПВ в Крапивна сигнал пропал' },
+  { id: '117874335107587550', createdAt: '2026-12-30T08:33:35.289Z', text: 'РАКЕТНАЯ ОПАСНОСТЬ! На территории БРЯНСКОЙ ОБЛАСТИ 30.12.2026! Запущена система оповещения. По возможности оставайтесь дома! Укройтесь в помещении без окон с капитальными стенами! Не подходите к окнам' },
+  { id: '117874347239040690', createdAt: '2026-12-30T08:36:40.400Z', text: 'Отработала' },
+  { id: '117874463282780770', createdAt: '2026-12-30T09:06:11.087Z', text: 'Фпв  со стороны Крапивна' },
+  { id: '117874482174892600', createdAt: '2026-12-30T09:10:59.358Z', text: 'Климово стоп колеса' },
+  { id: '117874519000696860', createdAt: '2026-12-30T09:20:21.275Z', text: 'ФПВ Крапивна Соловьевка подавлена' },
+  { id: '117874522089793710', createdAt: '2026-12-30T09:21:08.411Z', text: 'Пока фиксации нет' }
+];
+
+function parseUntil(posts, iso) {
+  const cut = Date.parse(iso);
+  return parser.parsePosts(
+    posts.filter((post) => Date.parse(post.createdAt) <= cut),
+    places,
+    { now: iso }
+  );
+}
+
+describe('30 Dec live all-clear: подавлена, отработала, пока фиксации нет', () => {
+  it('replays the live 30 Dec sequence and clears the map after «Пока фиксации нет»', () => {
+    const afterSuppressed = parseUntil(LIVE_30_DEC_SEQUENCE, '2026-12-30T09:20:21.275Z');
+    assert.equal(parser.threatTypeOf('ФПВ Крапивна Соловьевка подавлена', {}, places), 'all_clear_local');
+    assert.equal(afterSuppressed.feedItems[0].kind, 'all_clear_local');
+    assert.equal(afterSuppressed.active.some((z) => z.placeId === 'krapivna' && z.level === 'high'), false);
+    assert.equal(afterSuppressed.active.some((z) => z.placeId === 'solovyovka' && z.level === 'high'), false);
+    assert.equal(afterSuppressed.activeZones.some((z) => z.placeId === 'krapivna'), false);
+    assert.equal(afterSuppressed.activeZones.some((z) => z.placeId === 'solovyovka'), false);
+
+    const afterNoFix = parseUntil(LIVE_30_DEC_SEQUENCE, '2026-12-30T09:21:08.411Z');
+    assert.equal(parser.threatTypeOf('Пока фиксации нет', {}, places), 'all_clear');
+    assert.equal(afterNoFix.feedItems[0].kind, 'all_clear');
+    assert.equal(afterNoFix.feedItems[0].allClear, true);
+    assert.equal(afterNoFix.active.length, 0);
+    assert.equal(afterNoFix.activeZones.length, 0);
+    assert.equal(afterNoFix.activeRoads.length, 0);
+    assert.equal(afterNoFix.districtThreats.length, 0);
+    assert.equal(afterNoFix.allClear, true);
+    assert.equal(afterNoFix.statusLevel, 'low');
+    assert.equal(afterNoFix.lastClearAt, '2026-12-30T09:21:08.411Z');
+  });
+
+  it('treats FPV plus отбой, подавлена or отработала as a red-zone clear, never as a new threat', () => {
+    [
+      'ФПВ отбой',
+      'фпв отбой',
+      'FPV отбой',
+      'fpv ОТБОЙ'
+    ].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, {}, places), 'all_clear', text);
+    });
+
+    [
+      'ФПВ Крапивна Соловьевка подавлена',
+      'фпв крапивна соловьёвка подавлена',
+      'FPV Крапивна подавлена',
+      'ФПВ подавлена',
+      'ФПВ подавлен',
+      'ФПВ подавлены',
+      'ФПВ подавлено',
+      'ФПВ отработала',
+      'фпв отработал',
+      'FPV отработали',
+      'Дартс подавлена',
+      'ФПВ Крапивна отработала'
+    ].forEach((text) => {
+      const kind = parser.threatTypeOf(text, {}, places);
+      assert.notEqual(kind, 'fpv', text);
+      assert.equal(kind === 'all_clear' || kind === 'all_clear_local', true, text + ' -> ' + kind);
+    });
+
+    const named = parser.parsePosts([
+      { id: 'a1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T09:00:00.000Z' },
+      { id: 'a2', text: 'ФПВ в Соловьевке', createdAt: '2026-12-30T09:01:00.000Z' },
+      { id: 'a3', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T09:02:00.000Z' },
+      { id: 'a4', text: 'Климово стоп колеса', createdAt: '2026-12-30T09:03:00.000Z' },
+      { id: 'a5', text: 'ФПВ Крапивна Соловьевка подавлена', createdAt: '2026-12-30T09:04:00.000Z' }
+    ], places, { now: '2026-12-30T09:05:00.000Z' });
+    assert.equal(named.active.some((z) => z.placeId === 'krapivna'), false);
+    assert.equal(named.active.some((z) => z.placeId === 'solovyovka'), false);
+    assert.equal(named.active.some((z) => z.placeId === 'sachkovichi' && z.level === 'high'), true);
+    assert.equal(named.active.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
+
+    const unnamed = parser.parsePosts([
+      { id: 'b1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T09:00:00.000Z' },
+      { id: 'b2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T09:01:00.000Z' },
+      { id: 'b3', text: 'Климово стоп колеса', createdAt: '2026-12-30T09:02:00.000Z' },
+      { id: 'b4', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-30T09:03:00.000Z' },
+      { id: 'b5', text: 'ФПВ подавлена', createdAt: '2026-12-30T09:04:00.000Z' }
+    ], places, { now: '2026-12-30T09:05:00.000Z' });
+    assert.equal(unnamed.active.some((z) => z.kind === 'fpv' && z.level === 'high'), false);
+    assert.equal(unnamed.active.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
+    assert.equal(unnamed.active.some((z) => z.kind === 'ambush'), true);
+
+    const worked = parser.parsePosts([
+      { id: 'c1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T09:00:00.000Z' },
+      { id: 'c2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T09:01:00.000Z' },
+      { id: 'c3', text: 'ФПВ отработала', createdAt: '2026-12-30T09:02:00.000Z' }
+    ], places, { now: '2026-12-30T09:03:00.000Z' });
+    assert.equal(worked.active.some((z) => z.kind === 'fpv' && z.level === 'high'), false);
+    assert.equal(worked.feedItems[0].kind, 'all_clear_local');
+  });
+
+  it('treats no-fixation phrases without a place as a full all-clear of every zone type', () => {
+    [
+      'Пока фиксации нет',
+      'пока фиксаций нет',
+      'фиксации нет',
+      'фиксаций нет',
+      'на данный момент фиксации нет',
+      'На данный момент фиксаций нет.',
+      'без фиксаций',
+      'Без фиксаций!',
+      'Пока фиксации ФПВ нет',
+      'пока фиксаций fpv нет',
+      'ПОКА ФИКСАЦИИ НЕТ'
+    ].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, {}, places), 'all_clear', text);
+    });
+
+    const cleared = parser.parsePosts([
+      { id: 'd1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T09:00:00.000Z' },
+      { id: 'd2', text: 'Климово стоп колеса', createdAt: '2026-12-30T09:01:00.000Z' },
+      { id: 'd3', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-30T09:02:00.000Z' },
+      { id: 'd4', text: 'Климово- Сачковичи СТОП КОЛЕСА', createdAt: '2026-12-30T09:03:00.000Z' },
+      { id: 'd5', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T09:04:00.000Z' },
+      { id: 'd6', text: 'Пока фиксации нет', createdAt: '2026-12-30T09:05:00.000Z' }
+    ], places, { now: '2026-12-30T09:06:00.000Z' });
+    assert.equal(cleared.feedItems[0].kind, 'all_clear');
+    assert.equal(cleared.feedItems[0].allClear, true);
+    assert.equal(cleared.active.length, 0);
+    assert.equal(cleared.activeZones.length, 0);
+    assert.equal(cleared.activeRoads.length, 0);
+    assert.equal(cleared.districtThreats.length, 0);
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.statusLevel, 'low');
+
+    const namedLocal = parser.parsePosts([
+      { id: 'e1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T09:00:00.000Z' },
+      { id: 'e2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T09:01:00.000Z' },
+      { id: 'e3', text: 'Пока фиксации нет в Крапивне', createdAt: '2026-12-30T09:02:00.000Z' }
+    ], places, { now: '2026-12-30T09:03:00.000Z' });
+    assert.equal(namedLocal.feedItems[0].kind, 'all_clear_local');
+    assert.equal(namedLocal.active.some((z) => z.placeId === 'krapivna'), false);
+    assert.equal(namedLocal.active.some((z) => z.placeId === 'sachkovichi'), true);
+  });
+
+  it('still parses «сигнал пропал» as an FPV report and does not treat it as a clear', () => {
+    assert.equal(parser.threatTypeOf('По ФПВ в Крапивна сигнал пропал', {}, places), 'fpv');
+    const state = parseOne('По ФПВ в Крапивна сигнал пропал', { createdAt: '2026-12-30T08:31:07.961Z' });
+    assert.equal(state.feedItems[0].kind, 'fpv');
+    assert.equal(state.active[0].placeId, 'krapivna');
+    assert.equal(state.active[0].level, 'high');
+    assert.equal(state.allClear, false);
+  });
+
+  it('keeps the FPV zone for the normal 40-minute TTL after «сигнал пропал»', () => {
+    const posts = [
+      { id: 'sig1', text: 'Фпв на Крапивне', createdAt: '2026-12-30T08:18:28.310Z' },
+      { id: 'sig2', text: 'Климово стоп колеса', createdAt: '2026-12-30T08:20:00.000Z' },
+      { id: 'sig3', text: 'По ФПВ в Крапивна сигнал пропал', createdAt: '2026-12-30T08:31:07.961Z' }
+    ];
+    const justAfter = parser.parsePosts(posts, places, { now: '2026-12-30T08:31:08.961Z' });
+    assert.equal(justAfter.feedItems[0].kind, 'fpv');
+    assert.equal(justAfter.allClear, false);
+    assert.equal(justAfter.active.some((z) => z.placeId === 'krapivna' && z.level === 'high'), true);
+    assert.equal(justAfter.active.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
+
+    const beforeTtl = parser.parsePosts(posts, places, { now: '2026-12-30T09:11:00.000Z' });
+    assert.equal(beforeTtl.active.some((z) => z.placeId === 'krapivna' && z.level === 'high'), true);
+
+    const afterTtl = parser.parsePosts(posts, places, { now: '2026-12-30T09:11:08.000Z' });
+    assert.equal(afterTtl.active.some((z) => z.placeId === 'krapivna'), false);
+  });
+});
+
+describe('directed FPV: origin red, destination yellow', () => {
+  function zoneLevel(state, placeId) {
+    const zone = state.active.find((z) => z.placeId === placeId);
+    return zone ? zone.level : null;
+  }
+
+  it('paints origin red and destination yellow for same-message direction phrases', () => {
+    [
+      'со стор Крапивны в Климово ФПВ',
+      'ФПВ от Крапивны на Климово',
+      'ФПВ от Крапивны в Климово',
+      'со стороны Крапивна в сторону Климово',
+      'Крапивна → Климово идет',
+      'Крапивна -> Климово идет',
+      'ФПВ от Брахлова в сторону Чернооково'
+    ].forEach((text) => {
+      const state = parseOne(text);
+      assert.equal(state.feedItems[0].kind, 'fpv', text);
+      assert.equal(state.active.length, 2, text);
+      assert.equal(state.active.every((z) => z.kind === 'fpv' && z.highlight === 'threat_circle' && !z.roadPath), true, text);
+    });
+
+    const klimovoPair = parseOne('со стор Крапивны в Климово ФПВ');
+    assert.equal(zoneLevel(klimovoPair, 'krapivna'), 'high');
+    assert.equal(zoneLevel(klimovoPair, 'klimovo'), 'medium');
+
+    const brakhlov = parseOne('ФПВ от Брахлова в сторону Чернооково');
+    assert.equal(zoneLevel(brakhlov, 'brakhlov'), 'high');
+    assert.equal(zoneLevel(brakhlov, 'chernookovo'), 'medium');
+  });
+
+  it('keeps destination-only movement red and origin-only «со стороны» red', () => {
+    const destOnly = parseOne('На климово идет');
+    assert.equal(destOnly.active.length, 1);
+    assert.equal(destOnly.active[0].placeId, 'klimovo');
+    assert.equal(destOnly.active[0].level, 'high');
+
+    const toward = parseOne('в сторону Чернооково');
+    assert.equal(toward.active[0].placeId, 'chernookovo');
+    assert.equal(toward.active[0].level, 'high');
+
+    const originOnly = parseOne('Фпв  со стороны Крапивна');
+    assert.equal(originOnly.active.length, 1);
+    assert.equal(originOnly.active[0].placeId, 'krapivna');
+    assert.equal(originOnly.active[0].level, 'high');
+  });
+
+  it('pairs a following origin-only message with the previous destination-only «на Климово»', () => {
+    const state = parser.parsePosts([
+      { id: 'dir1', text: 'На климово идет', createdAt: '2026-12-30T08:24:49.819Z' },
+      { id: 'dir2', text: 'Со стор Крапивна идет ФПВ', createdAt: '2026-12-30T08:24:52.832Z' }
+    ], places, { now: '2026-12-30T08:25:00.000Z' });
+    assert.equal(zoneLevel(state, 'krapivna'), 'high');
+    assert.equal(zoneLevel(state, 'klimovo'), 'medium');
+    assert.equal(state.active.some((z) => z.placeId === 'klimovo' && z.level === 'high'), false);
+  });
+
+  it('gives directed FPV zones the normal 40-minute TTL and lets all-clear remove them', () => {
+    const posts = [
+      { id: 'ttl-dir', text: 'ФПВ от Брахлова в сторону Чернооково', createdAt: '2026-12-30T10:00:00.000Z' }
+    ];
+    const alive = parser.parsePosts(posts, places, { now: '2026-12-30T10:39:00.000Z' });
+    assert.equal(alive.active.length, 2);
+    assert.equal(alive.active.every((z) => z.ttlMs === parser.LIVE_FPV_TTL_MS), true);
+
+    const expired = parser.parsePosts(posts, places, { now: '2026-12-30T10:40:00.000Z' });
+    assert.equal(expired.active.length, 0);
+
+    const cleared = parser.parsePosts(posts.concat([
+      { id: 'ttl-clear', text: 'Пока фиксации нет', createdAt: '2026-12-30T10:05:00.000Z' }
+    ]), places, { now: '2026-12-30T10:06:00.000Z' });
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.active.length, 0);
   });
 });
