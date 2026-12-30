@@ -282,7 +282,7 @@
     }
     .map-wrap.expanded .map-expand-btn:active { transform: translateX(-50%) scale(.97); }
     .map-wrap.expanded .map-expand-btn .map-expand-lbl { display: inline; }
-    .map-wrap.expanded .legend { bottom: 22px; }
+    .map-wrap.expanded .legend-panel { bottom: 22px; }
     body.map-expanded { overflow: hidden; }
     .map-placeholder {
       position: absolute; inset: 0; z-index: 15; display: none;
@@ -291,12 +291,25 @@
     }
     .map-placeholder.show { display: flex; }
     .map-placeholder p { font-size: 13px; color: var(--muted); max-width: 320px; line-height: 1.4; }
-    .legend {
+    .legend-panel {
       position: absolute; left: 52px; bottom: 36px; z-index: 10;
+      display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+      max-width: calc(100% - 60px);
+    }
+    .legend-panel.balloon-open { display: none; }
+    .map-wrap.balloon-open .map-expand-btn { visibility: hidden; pointer-events: none; }
+    .legend-toggle {
+      display: inline-flex; align-items: center; gap: 4px;
+      min-height: 32px; padding: 4px 9px; border-radius: 9px; cursor: pointer;
+      background: var(--legend-bg); color: var(--text); border: 1px solid var(--line);
+      font-size: 12px; font-weight: 700; backdrop-filter: blur(4px);
+    }
+    .legend {
       display: flex; flex-wrap: wrap; gap: 8px; padding: 5px 9px; border-radius: 9px;
       background: var(--legend-bg); font-size: 11px; color: var(--text);
-      backdrop-filter: blur(4px); max-width: calc(100% - 60px);
+      backdrop-filter: blur(4px); max-width: 100%;
     }
+    .legend[hidden] { display: none; }
     .legend span { display: flex; align-items: center; gap: 4px; }
     .legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
     .place-banner {
@@ -510,11 +523,12 @@
       .feed { min-height: 38%; }
       .feed-head { padding: 8px 12px; }
       .day-summary { padding: 6px 12px 0; }
-      .legend {
-        font-size: 10px; padding: 3px 7px; gap: 5px;
+      .legend-panel {
         left: 50px; right: auto; top: auto; bottom: 34px;
         max-width: calc(100% - 56px);
       }
+      .legend { font-size: 10px; padding: 3px 7px; gap: 5px; }
+      .legend-toggle { font-size: 11px; min-height: 30px; padding: 3px 8px; }
       #alerts { padding: 8px; }
     }
 
@@ -590,12 +604,15 @@
         <strong>Карту сейчас загрузить не удалось</strong>
         <p id="mapPlaceholderMsg">Обновите страницу чуть позже. Лента сообщений работает.</p>
       </div>
-      <div class="legend">
-        <span><i style="background:var(--high)"></i>Высокая: ФПВ/БПЛА</span>
-        <span><i style="background:#f0c400"></i>Средняя: стоп / возможно</span>
-        <span><i style="background:var(--low)"></i>Отбой</span>
-        <span>⛔ Ждун, пунктир</span>
-        <span>⭐ точка</span>
+      <div class="legend-panel" id="legendPanel">
+        <button class="legend-toggle" id="legendToggle" type="button" aria-expanded="false" aria-controls="legend">ⓘ Легенда</button>
+        <div class="legend" id="legend" hidden>
+          <span><i style="background:var(--high)"></i>Высокая: ФПВ/БПЛА</span>
+          <span><i style="background:#f0c400"></i>Средняя: стоп / возможно</span>
+          <span><i style="background:var(--low)"></i>Отбой</span>
+          <span>⛔ Ждун, пунктир</span>
+          <span>⭐ точка</span>
+        </div>
       </div>
       <button class="map-expand-btn" id="mapExpandBtn" type="button" aria-expanded="false" aria-label="Развернуть карту" title="Развернуть карту">
         <span class="map-expand-icon" aria-hidden="true">⛶</span>
@@ -737,6 +754,7 @@
     const FONT_STORAGE = 'klimovo_font_scale';
     const THEME_STORAGE = 'klimovo_theme';
     const FEED_SNAPSHOT = 'klimovo_feed_snapshot';
+    const LEGEND_STORAGE = 'klimovo_legend_open';
     const EDDS_CHANNEL_URL = 'https://max.ru/channel_eddsklim';
     const STALE_MS = 10 * 60 * 1000;
     const SAVED_NEAR_M = 1500;
@@ -1191,6 +1209,97 @@
     }
     function writeStorage(key, value) {
       try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
+    }
+
+    const legendPanel = document.getElementById('legendPanel');
+    const legendEl = document.getElementById('legend');
+    const legendToggle = document.getElementById('legendToggle');
+    let legendOpen = false;
+    let legendBalloonOpen = false;
+    let mapMargins = [];
+
+    function phoneLegendDefault() {
+      return !(window.matchMedia && window.matchMedia('(max-width: 599px)').matches);
+    }
+
+    function readLegendOpen() {
+      const saved = readStorage(LEGEND_STORAGE);
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+      return phoneLegendDefault();
+    }
+
+    function applyLegendState() {
+      if (!legendPanel || !legendEl || !legendToggle) return;
+      legendPanel.classList.toggle('balloon-open', legendBalloonOpen);
+      const wrap = document.getElementById('mapWrap');
+      if (wrap) wrap.classList.toggle('balloon-open', legendBalloonOpen);
+      legendEl.hidden = !legendOpen;
+      legendToggle.setAttribute('aria-expanded', legendOpen ? 'true' : 'false');
+      legendToggle.textContent = legendOpen ? 'ⓘ Скрыть' : 'ⓘ Легенда';
+      updateMapLegendMargin();
+    }
+
+    function setLegendOpen(next, persist) {
+      legendOpen = !!next;
+      if (persist) writeStorage(LEGEND_STORAGE, legendOpen ? '1' : '0');
+      applyLegendState();
+    }
+
+    function setLegendBalloonOpen(open) {
+      legendBalloonOpen = !!open;
+      applyLegendState();
+      if (open) keepBalloonInView();
+    }
+
+    function clearMapMargins() {
+      mapMargins.forEach((margin) => {
+        try { if (margin && margin.remove) margin.remove(); } catch (e) {}
+      });
+      mapMargins = [];
+    }
+
+    function updateMapLegendMargin() {
+      if (!map || !map.margin || !legendPanel) return;
+      clearMapMargins();
+      const mapBox = map.container.getParentElement().getBoundingClientRect();
+      if (!legendBalloonOpen && legendOpen) {
+        const box = legendPanel.getBoundingClientRect();
+        const height = Math.max(36, Math.round(mapBox.bottom - box.top + 8));
+        mapMargins.push(map.margin.addArea({
+          left: 0,
+          bottom: 0,
+          width: '100%',
+          height: height
+        }));
+      }
+      mapMargins.push(map.margin.addArea({
+        right: 0,
+        top: 0,
+        width: 56,
+        height: 96
+      }));
+    }
+
+    function keepBalloonInView() {
+      if (!map) return;
+      setTimeout(() => {
+        try {
+          const balloon = map.balloon && map.balloon.isOpen && map.balloon.isOpen()
+            ? map.balloon
+            : null;
+          if (balloon && balloon.autoPan) balloon.autoPan();
+        } catch (e) {}
+        updateMapLegendMargin();
+      }, 60);
+    }
+
+    function setupLegend() {
+      legendOpen = readLegendOpen();
+      applyLegendState();
+      if (legendToggle) {
+        legendToggle.addEventListener('click', () => setLegendOpen(!legendOpen, true));
+      }
     }
 
     function loadPlaces() {
@@ -1738,7 +1847,7 @@
         circle = new ymaps.Circle(
           [[a.lat, a.lon], radius],
           { balloonContent: balloon },
-          { strokeColor: colors[a.level].stroke, strokeWidth: a.level === 'medium' ? 3 : 2, fillColor: colors[a.level].fill }
+          { strokeColor: colors[a.level].stroke, strokeWidth: a.level === 'medium' ? 3 : 2, fillColor: colors[a.level].fill, balloonAutoPan: true }
         );
         map.geoObjects.add(circle);
       }
@@ -2126,7 +2235,7 @@
         circle = new ymaps.Circle(
           [[a.lat, a.lon], radius],
           { balloonContent: balloon },
-          { strokeColor: colors[a.level].stroke, strokeWidth: a.level === 'medium' ? 3 : 2, fillColor: colors[a.level].fill }
+          { strokeColor: colors[a.level].stroke, strokeWidth: a.level === 'medium' ? 3 : 2, fillColor: colors[a.level].fill, balloonAutoPan: true }
         );
         map.geoObjects.add(circle);
       }
@@ -2452,6 +2561,7 @@
     }
 
     function boot() {
+      setupLegend();
       restoreOfflineFeed();
       renderFreshness();
       registerAppWorker();
@@ -2503,7 +2613,11 @@
         zoom: 12,
         type: 'yandex#hybrid',
         controls: ['zoomControl', 'typeSelector']
-      }, { suppressMapOpenBlock: true });
+      }, {
+        suppressMapOpenBlock: true,
+        balloonAutoPan: true,
+        balloonPanelMaxMapArea: 0
+      });
 
       map.geoObjects.add(new ymaps.Placemark(CENTER,
         { balloonContent: '<b>рп. Климово</b><br>Административный центр' },
@@ -2533,10 +2647,15 @@
         if (coords) finishPlacing(coords);
       });
       map.geoObjects.events.add('balloonopen', e => {
+        setLegendBalloonOpen(true);
         if (!placingName) return;
         const target = e.get('target');
         if (target && target.balloon) target.balloon.close();
       });
+      map.geoObjects.events.add('balloonclose', () => setLegendBalloonOpen(false));
+      map.events.add('balloonopen', () => setLegendBalloonOpen(true));
+      map.events.add('balloonclose', () => setLegendBalloonOpen(false));
+      updateMapLegendMargin();
 
       renderSavedPlacesOnMap();
       const onViewportChange = () => {
