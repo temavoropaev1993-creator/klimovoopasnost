@@ -394,7 +394,13 @@
     .type-badge {
       font-size: 0.625rem; font-weight: 800; padding: 3px 7px; border-radius: 6px;
       background: var(--type-bg); color: var(--type-fg); border: 1px solid var(--type-line);
+      display: inline-flex; align-items: center; gap: 4px;
     }
+    .fpv-quad {
+      width: 1.15em; height: 1.15em; display: inline-block; vertical-align: -0.2em;
+      flex: none; color: currentColor;
+    }
+    .legend .fpv-quad { width: 16px; height: 16px; vertical-align: -3px; margin-right: 2px; }
     .type-badge.fpv { background: rgba(255,77,79,.16); color: var(--badge-fpv); border-color: rgba(255,77,79,.35); }
     .type-badge.uav { background: rgba(77,163,255,.16); color: var(--badge-uav); border-color: rgba(77,163,255,.35); }
     .type-badge.ambush { background: rgba(255,213,74,.2); color: var(--badge-ambush); border-color: rgba(255,213,74,.55); }
@@ -607,7 +613,7 @@
       <div class="legend-panel" id="legendPanel">
         <button class="legend-toggle" id="legendToggle" type="button" aria-expanded="false" aria-controls="legend">ⓘ Легенда</button>
         <div class="legend" id="legend" hidden>
-          <span><i style="background:var(--high)"></i>Высокая: ФПВ/БПЛА</span>
+          <span><i style="background:var(--high)"></i><svg class="fpv-quad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7.5 H8.5 M15.5 7.5 H22.5" stroke-width="1.6"/><path d="M5 7.8 V11 M19 7.8 V11" stroke-width="2.2"/><path d="M5 11.5 H19" stroke-width="2"/><rect x="8" y="10.2" width="8" height="4.6" rx="1.6" fill="currentColor" stroke="none"/><circle cx="16.6" cy="15.2" r="1.5" fill="currentColor" stroke="none"/><path d="M9.5 14.8 L8 18 M14.5 14.8 L16 18" stroke-width="1.6"/></svg>Высокая: ФПВ/БПЛА</span>
           <span><i style="background:#f0c400"></i>Средняя: стоп / возможно</span>
           <span><i style="background:var(--low)"></i>Отбой</span>
           <span>⛔ Ждун, пунктир</span>
@@ -734,6 +740,17 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="cardModal" role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="cardModalTitle">Сообщение</h2>
+        <button class="close-btn" type="button" data-close="cardModal" aria-label="Закрыть">✕</button>
+      </div>
+      <p class="hint" id="cardModalPlace"></p>
+      <p id="cardModalText"></p>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite">Ссылка скопирована</div>
 
   <script src="./parser.js"></script>
@@ -765,8 +782,9 @@
       medium: { stroke: '#e0b000', fill: 'rgba(255,213,74,0.48)' },
       low:    { stroke: '#43c463', fill: 'rgba(67,196,99,0.25)' }
     };
+    const FPV_QUAD_ICON = '<svg class="fpv-quad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7.5 H8.5 M15.5 7.5 H22.5" stroke-width="1.6"/><path d="M5 7.8 V11 M19 7.8 V11" stroke-width="2.2"/><path d="M5 11.5 H19" stroke-width="2"/><rect x="8" y="10.2" width="8" height="4.6" rx="1.6" fill="currentColor" stroke="none"/><circle cx="16.6" cy="15.2" r="1.5" fill="currentColor" stroke="none"/><path d="M9.5 14.8 L8 18 M14.5 14.8 L16 18" stroke-width="1.6"/></svg>';
     const THREAT_TYPES = {
-      fpv:    { id: 'fpv', label: 'FPV-дрон', icon: '🛸', moving: true },
+      fpv:    { id: 'fpv', label: 'FPV-дрон', icon: FPV_QUAD_ICON, moving: true },
       uav:    { id: 'uav', label: 'БПЛА', icon: '✈️', moving: true },
       ambush: { id: 'ambush', label: 'Ждун', icon: '⛔', moving: false },
       clear:  { id: 'clear', label: 'Отбой', icon: '🟢', moving: false },
@@ -824,13 +842,14 @@
     }
     function threatInfo(a) {
       if (a.threatType === 'info' || a.kind === 'info') return THREAT_TYPES.info;
+      if (a.dashClear) return THREAT_TYPES.fpv;
       if (a.strikeClear || a.kind === 'strike') return { id: 'clear', label: 'Сработал', icon: '🟢', moving: false };
       if (a.localClear || a.kind === 'all_clear_local') return { id: 'clear', label: 'Отбой (местный)', icon: '🟢', moving: false };
       if (a.allClear || a.level === 'low') return THREAT_TYPES.clear;
       if (isAmbushAlert(a)) return THREAT_TYPES.ambush;
       const base = THREAT_TYPES[a.threatType] || THREAT_TYPES.fpv;
       if ((a.threatType === 'fpv' || a.kind === 'fpv' || base.id === 'fpv') && /дартс/i.test(a.text || '')) {
-        return { id: 'fpv', label: 'FPV-дрон (дартс)', icon: base.icon, moving: true };
+        return { id: 'fpv', label: 'FPV-дрон (дартс)', icon: THREAT_TYPES.uav.icon, moving: true };
       }
       return base;
     }
@@ -1095,6 +1114,13 @@
     function closeModal(id) {
       document.getElementById(id).classList.remove('open');
       if (lastFocusEl && typeof lastFocusEl.focus === 'function') lastFocusEl.focus();
+    }
+    function openCardDetails(a) {
+      const placeEl = document.getElementById('cardModalPlace');
+      const textEl = document.getElementById('cardModalText');
+      if (placeEl) placeEl.textContent = a.place || '';
+      if (textEl) textEl.textContent = a.originalText || a.text || '';
+      openModal('cardModal');
     }
     function closeOpenModals() {
       document.querySelectorAll('.modal-bg.open').forEach(bg => bg.classList.remove('open'));
@@ -1755,7 +1781,7 @@
 
     function balloonHtml(a) {
       const type = threatInfo(a);
-      return `<b>${escapeHtml(a.place)}</b><br>` +
+      return `<b>${escapeHtml(a.displayTitle || a.place)}</b><br>` +
         `${type.icon} ${escapeHtml(type.label)}<br>` +
         `${escapeHtml(a.text)}` +
         `<br><small>${escapeHtml(a.time)} • ${escapeHtml(a.source)}</small>`;
@@ -1803,7 +1829,7 @@
           strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
         });
         line = new ymaps.Polyline(path, { balloonContent: balloon }, {
-          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, zIndex: 640
+          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
         });
         map.geoObjects.add(lineOutline);
         map.geoObjects.add(line);
@@ -1932,16 +1958,16 @@
       const type = threatInfo(a);
       const div = document.createElement('div');
       const unknown = !!(a.unnamed || a.districtThreat);
-      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}`;
+      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear ? ' dash-clear' : ''}${a.ttlGone ? ' expired' : ''}`;
       div.tabIndex = 0;
       div.setAttribute('role', 'button');
       if (a.id) div.dataset.feedId = String(a.id);
       div.innerHTML = `
         <div class="alert-top">
-          <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
+          <span class="badge ${a.level}">${a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
-          ${unknown ? '<span class="ttl-chip">место не определено</span>' : ''}
+          ${unknown ? '<span class="ttl-chip place-chip">место не определено</span>' : ''}
           ${ttlLabel ? `<span class="ttl-chip${a.ttlGone ? ' gone' : ''}">${a.ttlGone || ttlLabel.startsWith('сидит') || ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
         </div>
         <div class="text">${escapeHtml(a.text)}</div>
@@ -1950,7 +1976,7 @@
           <a class="source-link" href="${escapeHtml(sourceUrlFor(a))}" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>
           <button class="card-share" type="button">Поделиться</button>
         </div>`;
-      const ttlEl = div.querySelector('.ttl-chip');
+      const ttlEl = div.querySelector('.ttl-chip:not(.place-chip)');
       const sourceLink = div.querySelector('.source-link');
       const cardShare = div.querySelector('.card-share');
       sourceLink.addEventListener('click', e => e.stopPropagation());
@@ -1963,6 +1989,10 @@
         });
       });
       const openCard = () => {
+        if (a.originalText) {
+          openCardDetails(a);
+          return;
+        }
         if (!map) return;
         if (!coords || coords[0] == null || coords[1] == null) return;
         map.setCenter(coords, circle ? 15 : 13, { duration: 400 });
@@ -1994,7 +2024,7 @@
       feedLog.unshift({
         level: a.level, threatType: a.threatType, kind: a.kind, place: a.place, text: a.text,
         time: a.time, source: a.source, url: a.url, allClear: !!a.allClear,
-        localClear: !!a.localClear, strikeClear: !!a.strikeClear,
+        localClear: !!a.localClear, strikeClear: !!a.strikeClear, dashClear: !!a.dashClear,
         urgent: !!a.urgent, lat: a.lat, lon: a.lon, id: a.id
       });
       feedLog = feedLog.slice(0, cap);
@@ -2107,12 +2137,14 @@
       feedMode = 'demo';
       ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
       recomputeOverallStatus();
-      loadPlacesDb().then(() => {
+      loadPlacesDb().then(async () => {
+        await loadStopRoads();
         const parsed = KlimovoParser.parsePosts([{
           id: 'preview-1',
           text: String(text || ''),
           createdAt: new Date().toISOString()
         }], placesDb);
+        await resolveFallbackStopRoads(parsed);
         applyLiveState({ fetchedAt: new Date().toISOString(), posts: [] }, parsed, { announceNew: false });
         const zone = (parsed.active || [])[0];
         if (zone) focusDemoAlert(liveAlertFromZone(zone));
@@ -2140,6 +2172,91 @@
       return placesDb;
     }
 
+    const STOP_ROAD_CACHE_PREFIX = 'klimovo-stop-road:';
+    let stopRoadsLoaded = false;
+
+    function stopRoadPairKey(idA, idB) {
+      return [String(idA || ''), String(idB || '')].sort().join('|');
+    }
+
+    async function loadStopRoads() {
+      await loadPlacesDb();
+      if (stopRoadsLoaded) return placesDb.stopRoads || {};
+      stopRoadsLoaded = true;
+      try {
+        const res = await fetch('./data/klimovo-stop-roads.json', { cache: 'force-cache' });
+        if (!res.ok) throw new Error('stop roads http ' + res.status);
+        const data = await res.json();
+        placesDb.stopRoads = data && data.pairs && typeof data.pairs === 'object' ? data.pairs : {};
+      } catch (e) {
+        placesDb.stopRoads = placesDb.stopRoads || {};
+      }
+      return placesDb.stopRoads;
+    }
+
+    function readCachedStopRoad(key) {
+      try {
+        const raw = localStorage.getItem(STOP_ROAD_CACHE_PREFIX + key);
+        const path = raw ? JSON.parse(raw) : null;
+        return Array.isArray(path) && path.length >= 2 ? path : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function writeCachedStopRoad(key, path) {
+      try { localStorage.setItem(STOP_ROAD_CACHE_PREFIX + key, JSON.stringify(path)); } catch (e) {}
+    }
+
+    async function fetchOsrmStopRoad(fromPlace, toPlace) {
+      const url = 'https://router.project-osrm.org/route/v1/driving/'
+        + fromPlace.lon + ',' + fromPlace.lat + ';' + toPlace.lon + ',' + toPlace.lat
+        + '?overview=simplified&geometries=geojson';
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('osrm http ' + res.status);
+      const data = await res.json();
+      const coords = data && data.routes && data.routes[0] && data.routes[0].geometry && data.routes[0].geometry.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) throw new Error('osrm empty');
+      return coords.map(pt => [pt[1], pt[0]]);
+    }
+
+    async function resolveFallbackStopRoads(parsed) {
+      if (!parsed || !Array.isArray(parsed.active) || !placesDb) return false;
+      const places = Array.isArray(placesDb.places) ? placesDb.places : [];
+      let changed = false;
+      for (const zone of parsed.active) {
+        if (!zone || !zone.roadFallback || !zone.roadFrom || !zone.roadTo) continue;
+        const key = stopRoadPairKey(zone.roadFrom, zone.roadTo);
+        let path = (placesDb.stopRoads && placesDb.stopRoads[key]) || readCachedStopRoad(key);
+        if (!path) {
+          const fromPlace = places.find(p => p.id === zone.roadFrom);
+          const toPlace = places.find(p => p.id === zone.roadTo);
+          if (fromPlace && toPlace && fromPlace.lat != null && toPlace.lat != null) {
+            try {
+              path = await fetchOsrmStopRoad(fromPlace, toPlace);
+              writeCachedStopRoad(key, path);
+              if (!placesDb.stopRoads) placesDb.stopRoads = {};
+              placesDb.stopRoads[key] = path;
+            } catch (e) {
+              path = null;
+            }
+          }
+        }
+        if (path && path.length >= 2) {
+          zone.roadPath = path;
+          zone.roadFallback = false;
+          const mid = path[Math.floor(path.length / 2)];
+          zone.lat = mid[0];
+          zone.lon = mid[1];
+          changed = true;
+        }
+      }
+      if (changed) {
+        parsed.activeRoads = parsed.active.filter(z => z.roadPath && z.roadPath.length >= 2 && !z.unnamed);
+      }
+      return changed;
+    }
+
     function liveAlertFromZone(z) {
       return {
         id: z.id,
@@ -2148,13 +2265,17 @@
         level: z.level || 'high',
         threatType: z.threatType || z.kind,
         kind: z.kind,
-        place: z.place,
+        place: z.displayTitle || z.place,
+        displayTitle: z.displayTitle || null,
         text: z.text,
         time: z.createdAt ? new Date(z.createdAt).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' }) : nowTime(),
         source: 'Центр ЕДДС',
         url: z.url,
         roadId: z.roadId,
         roadPath: z.roadPath,
+        roadFrom: z.roadFrom || null,
+        roadTo: z.roadTo || null,
+        roadFallback: !!z.roadFallback,
         highlight: z.highlight,
         radius: z.radius,
         untilClear: !!z.untilClear,
@@ -2191,7 +2312,7 @@
           strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
         });
         line = new ymaps.Polyline(path, { balloonContent: balloon }, {
-          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, zIndex: 640
+          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
         });
         map.geoObjects.add(lineOutline);
         map.geoObjects.add(line);
@@ -2267,9 +2388,17 @@
         const key = liveZoneKey(z);
         const existing = liveZoneKeys.get(key);
         if (existing) {
-          existing.level = z.level || existing.level;
-          existing.place = z.place || existing.place;
-          return;
+          const nextPath = Array.isArray(z.roadPath) ? z.roadPath : null;
+          const prevPath = Array.isArray(existing.path) ? existing.path : null;
+          const pathChanged = !!(nextPath && (!prevPath || nextPath.length !== prevPath.length || nextPath[0][0] !== prevPath[0][0] || nextPath[nextPath.length - 1][1] !== prevPath[prevPath.length - 1][1]));
+          if (pathChanged) {
+            removeZone(existing, 'обновление маршрута');
+            liveZoneKeys.delete(key);
+          } else {
+            existing.level = z.level || existing.level;
+            existing.place = z.place || existing.place;
+            return;
+          }
         }
         const drawn = drawLiveZone(z, false);
         if (drawn) newMapped.push(z);
@@ -2310,12 +2439,14 @@
         kind: item.kind,
         place: item.place,
         text: item.text,
+        originalText: item.originalText || '',
         time: item.time || nowTime(),
         source: item.source || 'Центр ЕДДС',
         url: item.url,
         allClear: !!item.allClear,
         localClear: !!item.localClear,
         strikeClear: !!item.strikeClear,
+        dashClear: !!item.dashClear,
         lat: item.lat,
         lon: item.lon,
         unnamed: !!item.unnamed,
@@ -2393,10 +2524,27 @@
       items.forEach(item => {
         const card = knownCards.get(feedItemId(item));
         if (!card) return;
+        const textEl = card.querySelector('.text');
+        const placeEl = card.querySelector('.place');
+        const stale = (textEl && textEl.textContent !== String(item.text || ''))
+          || (placeEl && placeEl.textContent !== String(item.place || ''))
+          || (!!item.dashClear !== card.classList.contains('dash-clear'));
+        if (stale) {
+          card.remove();
+          knownCards.delete(feedItemId(item));
+          liveKnownIds.delete(feedItemId(item));
+          return;
+        }
         const ttl = liveTtlState(item);
-        const ttlEl = card.querySelector('.ttl-chip:not(.gone)') || card.querySelector('.ttl-chip');
+        let ttlEl = card.querySelector('.ttl-chip:not(.place-chip):not(.gone)') || card.querySelector('.ttl-chip:not(.place-chip)');
         if (item.cardState === 'cleared' || item.cardState === 'expired' || ttl.ttlGone) card.classList.add('expired');
         else card.classList.remove('expired');
+        if (!ttlEl && ttl.ttlLabel) {
+          ttlEl = document.createElement('span');
+          ttlEl.className = 'ttl-chip' + (ttl.ttlGone ? ' gone' : '');
+          const top = card.querySelector('.alert-top');
+          if (top) top.appendChild(ttlEl);
+        }
         if (ttlEl && ttl.ttlLabel) {
           ttlEl.textContent = ttl.ttlGone || String(ttl.ttlLabel).startsWith('сидит') ? ttl.ttlLabel : ('⏳ ' + ttl.ttlLabel);
           ttlEl.classList.toggle('gone', !!ttl.ttlGone);
@@ -2427,7 +2575,7 @@
       feedLog = items.map(item => ({
         level: item.level, threatType: item.threatType, kind: item.kind, place: item.place, text: item.text,
         time: item.time, source: item.source, url: item.url, allClear: !!item.allClear,
-        localClear: !!item.localClear, strikeClear: !!item.strikeClear,
+        localClear: !!item.localClear, strikeClear: !!item.strikeClear, dashClear: !!item.dashClear,
         urgent: !!item.urgent, lat: item.lat, lon: item.lon, id: item.id
       }));
       total = items.length;
@@ -2456,11 +2604,13 @@
       }
     }
 
-    function restoreLiveCache() {
+    async function restoreLiveCache() {
       try {
         const cached = JSON.parse(readStorage(LIVE_CACHE_KEY) || 'null');
         if (!cached || !cached.payload || !window.KlimovoParser) return false;
+        await loadStopRoads();
         const parsed = KlimovoParser.parseFeed(cached.payload, placesDb);
+        await resolveFallbackStopRoads(parsed);
         liveWarning = 'Показаны последние сохранённые сообщения · нет свежего ответа ленты';
         applyLiveState(cached.payload, parsed, { announceNew: false });
         return true;
@@ -2488,6 +2638,7 @@
       liveFetchInFlight = true;
       try {
         await loadPlacesDb();
+        await loadStopRoads();
         let payload;
         let historyFallback = false;
         try {
@@ -2502,6 +2653,7 @@
         }
         if (!window.KlimovoParser) throw new Error('parser unavailable');
         const parsed = KlimovoParser.parseFeed(payload, placesDb);
+        await resolveFallbackStopRoads(parsed);
         writeStorage(LIVE_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), payload }));
         liveWarning = historyFallback
           ? 'История из бакета недоступна · показана живая лента функции'
@@ -2511,7 +2663,7 @@
         liveWarning = lastUpdatedAt
           ? 'Живая лента временно недоступна · показаны последние полученные сообщения'
           : 'Не удалось получить живую ленту ЕДДС. Проверьте адрес прокси или истории.';
-        if (!liveReady) restoreLiveCache();
+        if (!liveReady) await restoreLiveCache();
         renderFreshness();
       } finally {
         liveFetchInFlight = false;
@@ -2526,8 +2678,7 @@
       ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
       fitDemoBounds(0);
       loadPlacesDb().then(() => {
-        restoreLiveCache();
-        pollLiveFeed();
+        restoreLiveCache().finally(() => pollLiveFeed());
       });
       if (livePollTimer) clearInterval(livePollTimer);
       livePollTimer = setInterval(() => {
