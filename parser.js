@@ -56,6 +56,34 @@
     return /сачкович/.test(hay);
   }
 
+  function settlementNeedles(place) {
+    const names = [place && place.name].concat((place && place.aliases) || []).concat((place && place.stems) || []);
+    return names.map((item) => normalizeText(item)).filter((item) => item.length >= 4);
+  }
+
+  function suppressShadowedSettlements(found, hay, seen) {
+    const items = found.filter((item) => isSettlementLike(item.place) && item.place.id !== 'gg');
+    const drop = new Set();
+    items.forEach((itemA) => {
+      const needlesA = settlementNeedles(itemA.place).filter((needle) => hay.includes(needle));
+      if (!needlesA.length) return;
+      items.forEach((itemB) => {
+        if (itemA.place.id === itemB.place.id) return;
+        const needlesB = settlementNeedles(itemB.place).filter((needle) => hay.includes(needle));
+        if (!needlesB.length) return;
+        const shadowed = needlesA.every((needleA) => needlesB.some((needleB) => needleB.length > needleA.length && needleB.includes(needleA)));
+        if (shadowed) drop.add(itemA.place.id);
+      });
+    });
+    if (!drop.size) return;
+    for (let i = found.length - 1; i >= 0; i -= 1) {
+      if (drop.has(found[i].place.id)) {
+        seen.delete(found[i].place.id);
+        found.splice(i, 1);
+      }
+    }
+  }
+
   function matchPlaces(text, db) {
     const original = String(text || '');
     const hay = normalizeText(original);
@@ -84,20 +112,29 @@
     }
 
     data.places.forEach((place) => {
+      const wholeWord = !!place.wholeWord;
       const aliases = place.aliases || [];
       aliases.forEach((alias) => {
         const a = normalizeText(alias);
         if (!a) return;
-        if (a.length <= 3) {
+        if (wholeWord || a.length <= 3) {
           if (hasWord(hay, a)) add(place, 70 + a.length);
         } else if (hay.includes(a)) {
           add(place, 50 + a.length);
         }
       });
       (place.stems || []).forEach((stem) => {
-        if (includesStem(hay, stem)) add(place, 20 + normalizeText(stem).length);
+        const s = normalizeText(stem);
+        if (!s) return;
+        if (wholeWord) {
+          if (s.length >= 3 && hasWord(hay, s)) add(place, 20 + s.length);
+        } else if (includesStem(hay, stem)) {
+          add(place, 20 + s.length);
+        }
       });
     });
+
+    suppressShadowedSettlements(found, hay, seen);
 
     const specificRopsk = found.some((item) => item.place.id === 'novy-ropsk' || item.place.id === 'stary-ropsk');
     if (specificRopsk) {
@@ -253,28 +290,30 @@
     return false;
   }
 
-  function isFullAllClear(textNorm) {
+  function isFullAllClear(textNorm, db) {
     if (/ракетн/.test(textNorm)) return false;
     if (hasOtboy(textNorm)) return true;
-    if (hasCalmWord(textNorm) && !hasNamedTarget(textNorm)) return true;
+    if (hasCalmWord(textNorm) && !hasNamedTarget(textNorm, db)) return true;
     if (/фиксац\w* (фпв|дартс\w*) нет/.test(textNorm)) return true;
     if (/на данный момент фиксац/.test(textNorm) && /нет/.test(textNorm)) return true;
-    if (/без фиксац/.test(textNorm) && !hasNamedTarget(textNorm)) return true;
+    if (/без фиксац/.test(textNorm) && !hasNamedTarget(textNorm, db)) return true;
     return false;
   }
 
-  function hasNamedTarget(textNorm) {
+  function hasNamedTarget(textNorm, db) {
     if (/(климово|сачкович|чернооков|ченооков|ропск|чурович|брахлов|сушан|любечан|юркович|хоромн|кириллов|истопк|могилев|плавн|солов|буда|куршанов|митьков|рудня|забрам|фоевич|шумилов|новозыбк|райпо|стадион|вышк|мираторг|октябрьск|школа|вокзал|военн)/.test(textNorm)) {
       return true;
     }
-    return ['гг', 'нр', 'ср', 'вч', 'жд', 'пост'].some((abbr) => hasWord(textNorm, abbr));
+    if (['гг', 'нр', 'ср', 'вч', 'жд', 'пост'].some((abbr) => hasWord(textNorm, abbr))) return true;
+    if (!db) return false;
+    return matchPlaces(textNorm, db).some((place) => place && place.id !== 'gg');
   }
 
-  function isLocalAllClear(textNorm) {
+  function isLocalAllClear(textNorm, db) {
     if (/ракетн/.test(textNorm)) return false;
     if (hasOtboy(textNorm)) return false;
-    if (hasCalmWord(textNorm) && hasNamedTarget(textNorm)) return true;
-    if (/без фиксац/.test(textNorm) && hasNamedTarget(textNorm)) return true;
+    if (hasCalmWord(textNorm) && hasNamedTarget(textNorm, db)) return true;
+    if (/без фиксац/.test(textNorm) && hasNamedTarget(textNorm, db)) return true;
     return false;
   }
 
@@ -335,17 +374,17 @@
     return out;
   }
 
-  function threatTypeOf(textNorm, post) {
+  function threatTypeOf(textNorm, post, db) {
     if (isForwardedRegional(post, textNorm)) return 'info';
     if (isCorrection(textNorm)) return 'correction';
-    if (isFullAllClear(textNorm) || (hasOtboy(textNorm) && !/ракетн/.test(textNorm))) return 'all_clear';
-    if (isLocalAllClear(textNorm)) return 'all_clear_local';
+    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !/ракетн/.test(textNorm))) return 'all_clear';
+    if (isLocalAllClear(textNorm, db)) return 'all_clear_local';
     if (isStrikeClear(textNorm)) return 'strike';
     if (isAmbush(textNorm)) return 'ambush';
     if (/бпла/.test(textNorm)) return 'uav';
     if (hasFpvWord(textNorm)) return 'fpv';
     if (isStopWheels(textNorm) || /уйти с улиц/.test(textNorm)) return 'fpv';
-    if (isPossible(textNorm) && hasNamedTarget(textNorm)) return 'fpv';
+    if (isPossible(textNorm) && hasNamedTarget(textNorm, db)) return 'fpv';
     return 'info';
   }
 
@@ -823,7 +862,7 @@
     list.forEach((post) => {
       const text = post && post.text != null ? String(post.text) : '';
       const textNorm = normalizeText(text);
-      let kind = threatTypeOf(textNorm, post);
+      let kind = threatTypeOf(textNorm, post, db);
       const eventAt = Date.parse(post && post.createdAt) || parseNow;
       if (Number.isFinite(parseNow)) {
         expireActiveZones(active, eventAt, (zone) => noteFate(zone, 'expired', 'истекло'));
@@ -1127,6 +1166,6 @@
     moscowClock,
     LIVE_FPV_TTL_MS,
     AMBUSH_TTL_MS,
-    threatTypeOf: function (text, post) { return threatTypeOf(normalizeText(text), post || {}); }
+    threatTypeOf: function (text, post, db) { return threatTypeOf(normalizeText(text), post || {}, db); }
   };
 });

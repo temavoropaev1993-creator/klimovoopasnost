@@ -1070,3 +1070,83 @@ describe('history merge, daily summary and replay', () => {
     assert.equal(proxy.isTimerEvent({ httpMethod: 'GET', headers: {} }), false);
   });
 });
+
+describe('all Klimovo district settlements', () => {
+  it('draws a red FPV circle at Крапивна for «Фпв на Крапивне»', () => {
+    const krapivna = places.places.find((p) => p.id === 'krapivna');
+    assert.ok(krapivna);
+    assert.equal(krapivna.lat, 52.2562791);
+    assert.equal(krapivna.lon, 32.1433569);
+    assert.equal(krapivna.radiusM, 1000);
+
+    const matched = parser.matchPlaces('Фпв на Крапивне', places);
+    assert.ok(matched.some((p) => p.id === 'krapivna'));
+
+    const state = parseOne('Фпв на Крапивне');
+    assert.equal(state.feedItems[0].kind, 'fpv');
+    assert.equal(state.feedItems[0].feedOnly, false);
+    assert.equal(state.active.length, 1);
+    assert.equal(state.active[0].kind, 'fpv');
+    assert.equal(state.active[0].placeId, 'krapivna');
+    assert.equal(state.active[0].place, 'Крапивна');
+    assert.equal(state.active[0].level, 'high');
+    assert.equal(state.active[0].highlight, 'threat_circle');
+    assert.equal(state.active[0].lat, 52.2562791);
+    assert.equal(state.active[0].lon, 32.1433569);
+    assert.equal(state.active[0].radius, 1000);
+  });
+
+  it('matches other newly added villages in different grammatical cases', () => {
+    const cases = [
+      ['ФПВ в Чёлхове', 'chelkhov'],
+      ['Дартс над Челховом', 'chelkhov'],
+      ['ФПВ в Гетманской Буде', 'getmanskaya-buda'],
+      ['БПЛА у Старых Юрковичей', 'starye-yurkovichi'],
+      ['ФПВ в Ивановке', 'ivanovka'],
+      ['ФПВ над Хохловкой', 'khokhlovka'],
+      ['ждун в Чернозёмном Городке', 'chernozemnyy-gorodok']
+    ];
+    cases.forEach(([text, id]) => {
+      assert.ok(parser.matchPlaces(text, places).some((p) => p.id === id), text);
+      const state = parseOne(text);
+      assert.equal(state.active.some((z) => z.placeId === id) || state.feedItems[0].placeId === id, true, text);
+    });
+
+    const chelkhov = parseOne('ФПВ в Чёлхове');
+    assert.equal(chelkhov.active[0].placeId, 'chelkhov');
+    assert.equal(chelkhov.active[0].level, 'high');
+    assert.equal(chelkhov.active[0].highlight, 'threat_circle');
+
+    const buda = parseOne('ФПВ в Гетманской Буде');
+    assert.equal(buda.active[0].placeId, 'getmanskaya-buda');
+    assert.equal(buda.active[0].level, 'high');
+  });
+
+  it('keeps short and common-word settlement names from matching ordinary words', () => {
+    assert.equal(parser.matchPlaces('ФПВ на Октябрьской', places).some((p) => p.id === 'oktyabr'), false);
+    assert.equal(parseOne('ФПВ на Октябрьской').feedItems[0].placeId, 'oktyabrskaya-klimovo');
+    assert.equal(parser.matchPlaces('переходный режим', places).some((p) => p.id === 'perekhod'), false);
+    assert.equal(parser.matchPlaces('работа идет свободно', places).some((p) => p.id === 'svoboda'), false);
+    assert.equal(parser.matchPlaces('красный сигнал', places).some((p) => p.id === 'krasnoe'), false);
+    assert.ok(parser.matchPlaces('ФПВ в Октябре', places).some((p) => p.id === 'oktyabr'));
+    assert.ok(parser.matchPlaces('ФПВ у Перехода', places).some((p) => p.id === 'perekhod'));
+    assert.equal(parser.matchPlaces('Погарский – 145.100', places).some((p) => p.id === 'pogary'), false);
+    assert.ok(parser.matchPlaces('ФПВ в Погарах', places).some((p) => p.id === 'pogary'));
+    assert.equal(parser.matchPlaces('в мае будет учеба', places).some((p) => p.id === 'may'), false);
+    assert.equal(parser.matchPlaces('1 мая', places).some((p) => p.id === 'may'), false);
+  });
+
+  it('does not treat Ново-Кирилловка as Кирилловка and keeps both Юрковичи distinct', () => {
+    const novo = parser.matchPlaces('ФПВ в Ново-Кирилловке', places).map((p) => p.id);
+    assert.ok(novo.includes('novo-kirillovka'));
+    assert.equal(novo.includes('kirillovka'), false);
+
+    const oldVillage = parser.matchPlaces('ФПВ в Кирилловке', places).map((p) => p.id);
+    assert.ok(oldVillage.includes('kirillovka'));
+    assert.equal(oldVillage.includes('novo-kirillovka'), false);
+
+    const starye = parser.matchPlaces('ФПВ в Старых Юрковичах', places).map((p) => p.id);
+    assert.ok(starye.includes('starye-yurkovichi'));
+    assert.equal(starye.includes('novye-yurkovichi'), false);
+  });
+});
