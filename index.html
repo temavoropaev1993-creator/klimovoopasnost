@@ -710,7 +710,7 @@
         <ul>
           <li>Сплошной жёлтый круг или жёлтый участок дороги — ФПВ возможно рядом либо действует «СТОП КОЛЁСА» / «СТОП ДВИЖЕНИЕ».</li>
           <li>Красный круг — подтверждённый ФПВ или БПЛА без слова «возможно».</li>
-          <li>В живой ленте зоны ФПВ, дартс, БПЛА, «стоп» и «возможно» снимаются через 40 минут, если не пришёл отбой. Новое сообщение о том же месте запускает отсчёт заново.</li>
+          <li>В живой ленте зоны ФПВ, дартс, БПЛА, «стоп» и «возможно» снимаются через 60 минут, если не пришёл отбой. Новое сообщение о том же месте запускает отсчёт заново.</li>
           <li>Предупредите близких, заберите детей с улицы, будьте готовы быстро уйти в укрытие.</li>
         </ul>
       </div>
@@ -760,10 +760,11 @@
     const CENTER = [52.379, 32.197];
     // Климово, Сачковичи и дорога 15К-2302 в сторону Чернооково — чтобы все точки демо были на экране.
     const DEMO_BOUNDS = [[52.330, 32.160], [52.430, 32.470]];
-    // В боевом режиме 40 мин. В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
+    // В боевом режиме срок берётся из парсера. В демо — 2 мин, чтобы зоны дожили до отмены и «Отбоя».
     let ZONE_TTL_MS = 2 * 60 * 1000;
-    const LIVE_ZONE_TTL_MS = 40 * 60 * 1000;
-    const AMBUSH_ZONE_TTL_MS = 5 * 60 * 60 * 1000;
+    const LIVE_ZONE_TTL_MS = KlimovoParser.LIVE_FPV_TTL_MS;
+    const AMBUSH_ZONE_TTL_MS = KlimovoParser.AMBUSH_TTL_MS;
+    const ZONE_EXPIRE_CHECK_MS = 30 * 1000;
     const LIVE_POLL_MS = 30 * 1000;
     const HISTORY_POLL_MS = 60 * 1000;
     const LIVE_CACHE_KEY = 'klimovo_live_payload';
@@ -861,21 +862,6 @@
         if (road && Array.isArray(road.path) && road.path.length >= 2) return road.path;
       }
       return null;
-    }
-    function formatSitTime(ms) {
-      const m = Math.max(0, Math.floor(ms / 60000));
-      return m < 1 ? 'сидит меньше минуты' : `сидит ${m} мин`;
-    }
-    function formatRemainLong(ms) {
-      const totalMin = Math.max(0, Math.ceil(ms / 60000));
-      const h = Math.floor(totalMin / 60);
-      const m = totalMin % 60;
-      if (h > 0) return `${h} ч ${m} мин`;
-      return `${m} мин`;
-    }
-    function ambushTtlLabel(startedAt) {
-      const left = Math.max(0, startedAt + AMBUSH_ZONE_TTL_MS - Date.now());
-      return `${formatSitTime(Date.now() - startedAt)} · снимется через ${formatRemainLong(left)}`;
     }
     function zoneTtlMs(ambush) {
       return ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
@@ -1168,9 +1154,10 @@
     let map = null, safeCircle = null, userMarker = null;
     let userCoords = null, geoWatchId = null, lastProximityAlertId = null;
     let lastSavedAlertKeys = new Set();
-    let activeZones = []; // { id, lat, lon, radius, level, place, circle, card, ttlEl, expiresAt }
+    let activeZones = []; // { id, lat, lon, radius, level, place, circle, card, expiresAt }
     let districtThreats = [];
     let liveZoneKeys = new Map();
+    let lastLiveFeedItems = null;
     let missileAlertState = null;
     let total = 0, nextId = 1, demoStarted = false;
     let savedPlaces = [];
@@ -1204,12 +1191,6 @@
     function formatDist(m) {
       return m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' км' : m + ' м';
     }
-    function formatLeft(ms) {
-      const s = Math.max(0, Math.ceil(ms / 1000));
-      const m = Math.floor(s / 60), r = s % 60;
-      return m > 0 ? `${m} мин ${r < 10 ? '0' : ''}${r} с` : `${r} с`;
-    }
-
     function restoreOfflineFeed() {
       if (navigator.onLine !== false) return false;
       try {
@@ -1747,27 +1728,34 @@
       });
     }
 
+    function markCardGone(card, reasonText) {
+      if (!card || !reasonText) return null;
+      card.classList.add('expired');
+      let ttlEl = card.querySelector('.ttl-chip:not(.place-chip)');
+      if (!ttlEl) {
+        ttlEl = document.createElement('span');
+        const top = card.querySelector('.alert-top');
+        if (top) top.appendChild(ttlEl);
+      }
+      ttlEl.className = 'ttl-chip gone';
+      ttlEl.textContent = reasonText;
+      return ttlEl;
+    }
+
     function removeZone(z, reasonText) {
       removeZoneObjects(z);
-      if (z.card) z.card.classList.add('expired');
-      if (z.ttlEl) {
-        z.ttlEl.textContent = reasonText;
-        z.ttlEl.classList.add('gone');
-      }
+      if (z.card) markCardGone(z.card, reasonText);
       activeZones = activeZones.filter(item => item.id !== z.id);
     }
 
-    // Проверка срока жизни зон каждую секунду
+    // Срок зон проверяем без секундного отсчёта: карта гаснет сама, чип появляется после конца.
     setInterval(() => {
       const now = Date.now();
       let changed = false;
       for (const z of [...activeZones]) {
-        const left = z.expiresAt - now;
-        if (left <= 0) {
+        if ((z.expiresAt || 0) - now <= 0) {
           removeZone(z, 'истекло');
           changed = true;
-        } else if (z.ttlEl) {
-          z.ttlEl.textContent = z.ambush ? ambushTtlLabel(z.startedAt) : ('⏳ ' + formatLeft(left));
         }
       }
       districtThreats = districtThreats.filter(z => {
@@ -1776,8 +1764,9 @@
         return false;
       });
       if (missileAlertState) renderMissileBanner(missileAlertState);
+      if (feedMode === 'live' && lastLiveFeedItems) renderLiveCards(lastLiveFeedItems, false);
       if (changed) recomputeOverallStatus();
-    }, 1000);
+    }, ZONE_EXPIRE_CHECK_MS);
 
     function balloonHtml(a) {
       const type = threatInfo(a);
@@ -1882,13 +1871,12 @@
       const startedAt = Date.now();
       const ttlMs = zoneTtlMs(ambush);
       const expiresAt = startedAt + ttlMs;
-      const ttlLabel = ambush ? ambushTtlLabel(startedAt) : formatLeft(ttlMs);
       const focusObj = marker || circle || line;
-      const { card, ttlEl } = addCard(a, isNew, [a.lat, a.lon], focusObj, ttlLabel);
+      const { card } = addCard(a, isNew, [a.lat, a.lon], focusObj, null);
       if (ambush && card) card.classList.add('ambush');
       activeZones.push({
         id, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place,
-        circle, line, lineOutline, marker, card, ttlEl, expiresAt, startedAt,
+        circle, line, lineOutline, marker, card, expiresAt, startedAt,
         untilClear: false, ambush, path, threatType: ambush ? 'ambush' : a.threatType
       });
 
@@ -1968,7 +1956,7 @@
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
           ${unknown ? '<span class="ttl-chip place-chip">место не определено</span>' : ''}
-          ${ttlLabel ? `<span class="ttl-chip${a.ttlGone ? ' gone' : ''}">${a.ttlGone || ttlLabel.startsWith('сидит') || ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
+          ${ttlLabel && a.ttlGone ? `<span class="ttl-chip gone">${escapeHtml(ttlLabel)}</span>` : ''}
         </div>
         <div class="text">${escapeHtml(a.text)}</div>
         <div class="meta">
@@ -2369,7 +2357,7 @@
       }
       const drawn = {
         id: nextId++, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place,
-        circle, line, lineOutline, marker, card: null, ttlEl: null, expiresAt, startedAt,
+        circle, line, lineOutline, marker, card: null, expiresAt, startedAt,
         untilClear: false, ambush, path, threatType: ambush ? 'ambush' : a.threatType,
         postId: z.postId || z.id, zoneKey: liveZoneKey(z)
       };
@@ -2469,17 +2457,12 @@
       } else if (threat && item.cardState !== 'cleared' && item.cardState !== 'expired' && Number.isFinite(startedAt)) {
         const ttlMs = ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
         const left = startedAt + ttlMs - Date.now();
-        ttlLabel = left > 0 ? (ambush ? ambushTtlLabel(startedAt) : formatLeft(left)) : 'истекло';
-        ttlGone = !(left > 0);
+        if (!(left > 0)) {
+          ttlLabel = 'истекло';
+          ttlGone = true;
+        }
       }
       return { ttlLabel, ttlGone };
-    }
-
-    function bindZoneTtl(item, ttlEl, ttlGone) {
-      if (!ttlEl || ttlGone) return;
-      activeZones.forEach(z => {
-        if (!z.ttlEl && String(z.postId || '') === String(item.id)) z.ttlEl = ttlEl;
-      });
     }
 
     function renderLiveCards(feedItems, announceNew) {
@@ -2510,8 +2493,7 @@
           }
           const isNew = announceNew && hadCards && !liveKnownIds.has(feedItemId(item));
           const ttl = liveTtlState(item);
-          const { ttlEl } = addCard(liveCardPayload(item, ttl.ttlGone), isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttl.ttlLabel);
-          bindZoneTtl(item, ttlEl, ttl.ttlGone);
+          addCard(liveCardPayload(item, ttl.ttlGone), isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttl.ttlLabel);
         });
         if (!items.length) panel.innerHTML = '<div class="empty">Сообщений пока нет</div>';
         liveKnownIds = incomingIds;
@@ -2536,20 +2518,20 @@
           return;
         }
         const ttl = liveTtlState(item);
-        let ttlEl = card.querySelector('.ttl-chip:not(.place-chip):not(.gone)') || card.querySelector('.ttl-chip:not(.place-chip)');
+        let ttlEl = card.querySelector('.ttl-chip:not(.place-chip)');
         if (item.cardState === 'cleared' || item.cardState === 'expired' || ttl.ttlGone) card.classList.add('expired');
         else card.classList.remove('expired');
-        if (!ttlEl && ttl.ttlLabel) {
-          ttlEl = document.createElement('span');
-          ttlEl.className = 'ttl-chip' + (ttl.ttlGone ? ' gone' : '');
-          const top = card.querySelector('.alert-top');
-          if (top) top.appendChild(ttlEl);
+        if (ttl.ttlGone && ttl.ttlLabel) {
+          if (!ttlEl) {
+            ttlEl = document.createElement('span');
+            const top = card.querySelector('.alert-top');
+            if (top) top.appendChild(ttlEl);
+          }
+          ttlEl.className = 'ttl-chip gone';
+          ttlEl.textContent = ttl.ttlLabel;
+        } else if (ttlEl) {
+          ttlEl.remove();
         }
-        if (ttlEl && ttl.ttlLabel) {
-          ttlEl.textContent = ttl.ttlGone || String(ttl.ttlLabel).startsWith('сидит') ? ttl.ttlLabel : ('⏳ ' + ttl.ttlLabel);
-          ttlEl.classList.toggle('gone', !!ttl.ttlGone);
-        }
-        bindZoneTtl(item, ttlEl, ttl.ttlGone);
       });
 
       const newItems = items.filter(item => !liveKnownIds.has(feedItemId(item)));
@@ -2560,7 +2542,7 @@
           const payload = liveCardPayload(item, ttl.ttlGone);
           payload.append = false;
           payload.keepScroll = true;
-          addCard(payload, announceNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttl.ttlLabel);
+          addCard(payload, announceNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttl.ttlGone ? ttl.ttlLabel : null);
         });
         if (firstCard && firstCard.parentNode !== panel) {
           /* cards were inserted at top by addCard */
@@ -2590,8 +2572,9 @@
     function applyLiveState(payload, parsed, opts) {
       const announceNew = !!(opts && opts.announceNew);
       const firstPaint = !liveReady;
+      lastLiveFeedItems = parsed.feedItems || [];
       syncLiveZones(parsed, announceNew);
-      renderLiveCards(parsed.feedItems || [], announceNew);
+      renderLiveCards(lastLiveFeedItems, announceNew);
       renderDaySummary(parsed);
       renderMissileBanner(parsed.missileAlert || null);
       recomputeOverallStatus();

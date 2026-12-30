@@ -786,37 +786,41 @@ describe('чисто, спокойно, отработал and попала', ()
 });
 
 describe('zone lifetimes and reply all-clear', () => {
-  it('keeps FPV zones for 40 minutes and zhdun zones for 5 hours', () => {
-    assert.equal(parser.LIVE_FPV_TTL_MS, 40 * 60 * 1000);
+  it('keeps FPV zones for 60 minutes and zhdun zones for 5 hours', () => {
+    assert.equal(parser.LIVE_FPV_TTL_MS, 60 * 60 * 1000);
     assert.equal(parser.AMBUSH_TTL_MS, 5 * 60 * 60 * 1000);
 
     const fpvCreated = '2026-12-29T12:00:00.000Z';
     const fpvPosts = [{ id: 'ttl-fpv', text: 'ФПВ в Сачковичах', createdAt: fpvCreated }];
-    const fpvAlive = parser.parsePosts(fpvPosts, places, { now: '2026-12-29T12:39:00.000Z' });
+    const fpvAlive = parser.parsePosts(fpvPosts, places, { now: '2026-12-29T12:59:00.000Z' });
     assert.equal(fpvAlive.active.length, 1);
     assert.equal(fpvAlive.active[0].ttlMs, parser.LIVE_FPV_TTL_MS);
-    const fpvGone = parser.parsePosts(fpvPosts, places, { now: '2026-12-29T12:40:00.000Z' });
+    const fpvGone = parser.parsePosts(fpvPosts, places, { now: '2026-12-29T13:00:00.000Z' });
     assert.equal(fpvGone.active.length, 0);
 
     const dartsGone = parser.parsePosts([
       { id: 'ttl-darts', text: 'Дартс на подходе к Климово', createdAt: fpvCreated }
-    ], places, { now: '2026-12-29T12:40:00.000Z' });
+    ], places, { now: '2026-12-29T13:00:00.000Z' });
     assert.equal(dartsGone.active.length, 0);
 
     const uavGone = parser.parsePosts([
       { id: 'ttl-uav', text: 'БПЛА в районе Чуровичей', createdAt: fpvCreated }
-    ], places, { now: '2026-12-29T12:40:00.000Z' });
+    ], places, { now: '2026-12-29T13:00:00.000Z' });
     assert.equal(uavGone.active.length, 0);
 
     const stopAlive = parser.parsePosts([
       { id: 'ttl-stop', text: 'Сачковичи СТОП КОЛЁСА', createdAt: fpvCreated }
-    ], places, { now: '2026-12-29T12:39:00.000Z' });
+    ], places, { now: '2026-12-29T12:59:00.000Z' });
     assert.equal(stopAlive.active.length, 1);
+    const stopGone = parser.parsePosts([
+      { id: 'ttl-stop', text: 'Сачковичи СТОП КОЛЁСА', createdAt: fpvCreated }
+    ], places, { now: '2026-12-29T13:00:00.000Z' });
+    assert.equal(stopGone.active.length, 0);
 
     const restarted = parser.parsePosts([
       { id: 'ttl-fpv', text: 'ФПВ в Сачковичах', createdAt: fpvCreated },
       { id: 'ttl-fpv-2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T12:30:00.000Z' }
-    ], places, { now: '2026-12-29T12:40:00.000Z' });
+    ], places, { now: '2026-12-29T13:00:00.000Z' });
     assert.equal(restarted.active.length, 1);
     assert.equal(restarted.active[0].postId, 'ttl-fpv-2');
 
@@ -996,7 +1000,7 @@ describe('history merge, daily summary and replay', () => {
     assert.equal(local.feedItems.find((item) => item.id === 'card-other').cardState, 'active');
 
     const expired = parser.parsePosts([
-      { id: 'card-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T17:50:00.000Z' }
+      { id: 'card-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-29T17:30:00.000Z' }
     ], places, { now });
     const oldCard = expired.feedItems.find((item) => item.id === 'card-old');
     assert.equal(oldCard.cardState, 'expired');
@@ -1183,13 +1187,13 @@ describe('audit fixes: unknown place, local чисто, incoming FPV, missile', 
 
     const stillFresh = parser.parsePosts([
       { id: 'u1', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T08:00:00.000Z' }
-    ], places, { now: '2026-12-30T08:39:00.000Z' });
+    ], places, { now: '2026-12-30T08:59:00.000Z' });
     assert.equal(stillFresh.allClear, false);
     assert.equal(stillFresh.districtThreats.length, 1);
 
     const expired = parser.parsePosts([
       { id: 'u1', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T08:00:00.000Z' }
-    ], places, { now: '2026-12-30T08:40:00.000Z' });
+    ], places, { now: '2026-12-30T09:00:00.000Z' });
     assert.equal(expired.allClear, true);
     assert.equal(expired.districtThreats.length, 0);
 
@@ -1468,7 +1472,7 @@ describe('30 Dec live all-clear: подавлена, отработала, по�
     assert.equal(state.allClear, false);
   });
 
-  it('keeps the FPV zone for the normal 40-minute TTL after «сигнал пропал»', () => {
+  it('keeps the FPV zone for the normal 60-minute TTL after «сигнал пропал»', () => {
     const posts = [
       { id: 'sig1', text: 'Фпв на Крапивне', createdAt: '2026-12-30T08:18:28.310Z' },
       { id: 'sig2', text: 'Климово стоп колеса', createdAt: '2026-12-30T08:20:00.000Z' },
@@ -1480,10 +1484,10 @@ describe('30 Dec live all-clear: подавлена, отработала, по�
     assert.equal(justAfter.active.some((z) => z.placeId === 'krapivna' && z.level === 'high'), true);
     assert.equal(justAfter.active.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
 
-    const beforeTtl = parser.parsePosts(posts, places, { now: '2026-12-30T09:11:00.000Z' });
+    const beforeTtl = parser.parsePosts(posts, places, { now: '2026-12-30T09:31:00.000Z' });
     assert.equal(beforeTtl.active.some((z) => z.placeId === 'krapivna' && z.level === 'high'), true);
 
-    const afterTtl = parser.parsePosts(posts, places, { now: '2026-12-30T09:11:08.000Z' });
+    const afterTtl = parser.parsePosts(posts, places, { now: '2026-12-30T09:31:08.000Z' });
     assert.equal(afterTtl.active.some((z) => z.placeId === 'krapivna'), false);
   });
 });
@@ -1545,15 +1549,15 @@ describe('directed FPV: origin red, destination yellow', () => {
     assert.equal(state.active.some((z) => z.placeId === 'klimovo' && z.level === 'high'), false);
   });
 
-  it('gives directed FPV zones the normal 40-minute TTL and lets all-clear remove them', () => {
+  it('gives directed FPV zones the normal 60-minute TTL and lets all-clear remove them', () => {
     const posts = [
       { id: 'ttl-dir', text: 'ФПВ от Брахлова в сторону Чернооково', createdAt: '2026-12-30T10:00:00.000Z' }
     ];
-    const alive = parser.parsePosts(posts, places, { now: '2026-12-30T10:39:00.000Z' });
+    const alive = parser.parsePosts(posts, places, { now: '2026-12-30T10:59:00.000Z' });
     assert.equal(alive.active.length, 2);
     assert.equal(alive.active.every((z) => z.ttlMs === parser.LIVE_FPV_TTL_MS), true);
 
-    const expired = parser.parsePosts(posts, places, { now: '2026-12-30T10:40:00.000Z' });
+    const expired = parser.parsePosts(posts, places, { now: '2026-12-30T11:00:00.000Z' });
     assert.equal(expired.active.length, 0);
 
     const cleared = parser.parsePosts(posts.concat([
@@ -1834,11 +1838,11 @@ describe('dash clears the latest FPV episode', () => {
     assert.equal(state.feedItems.find((item) => item.id === 'z-zhdun').cardState, 'active');
   });
 
-  it('splits episodes when consecutive FPV messages are more than 40 minutes apart', () => {
+  it('splits episodes when consecutive FPV messages are more than 60 minutes apart', () => {
     const state = parser.parsePosts([
       { id: 'g-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:00:00.000Z' },
-      { id: 'g-new', text: 'ФПВ в Чернооково', createdAt: '2026-12-30T10:41:00.000Z', updatedAt: '2026-12-30T10:41:00.000Z' },
-      { id: 'g-dash', text: '-', createdAt: '2026-12-30T10:45:00.000Z', updatedAt: '2026-12-30T10:45:00.000Z' }
+      { id: 'g-new', text: 'ФПВ в Чернооково', createdAt: '2026-12-30T11:01:00.000Z', updatedAt: '2026-12-30T11:01:00.000Z' },
+      { id: 'g-dash', text: '-', createdAt: '2026-12-30T11:05:00.000Z', updatedAt: '2026-12-30T11:05:00.000Z' }
     ], places);
     assert.equal(state.active.some((z) => z.placeId === 'sachkovichi'), true);
     assert.equal(state.active.some((z) => z.placeId === 'chernookovo'), false);
@@ -1995,7 +1999,7 @@ describe('stop-wheels between settlements draws circles and a road stretch', () 
     assert.equal(dashed.active.length, 0);
     assert.equal(dashed.feedItems.find((item) => item.id === 'sr1').ttlChip, 'снято отбоем');
 
-    const expired = parser.parsePosts(posts.slice(0, 1), places, { now: '2026-12-30T11:12:23.334Z' });
+    const expired = parser.parsePosts(posts.slice(0, 1), places, { now: '2026-12-30T11:32:23.334Z' });
     assert.equal(expired.active.length, 0);
     assert.equal(expired.feedItems[0].ttlChip, 'истекло');
 

@@ -6,7 +6,7 @@
   'use strict';
 
   const DEFAULT_CENTER = { id: 'klimovo', name: 'рп. Климово', lat: 52.379054, lon: 32.197143 };
-  const LIVE_FPV_TTL_MS = 40 * 60 * 1000;
+  const LIVE_FPV_TTL_MS = 60 * 60 * 1000;
   const AMBUSH_TTL_MS = 5 * 60 * 60 * 1000;
   const MISSILE_TTL_MS = 2 * 60 * 60 * 1000;
   const DISTRICT_UNKNOWN_PLACE = 'Климовский район';
