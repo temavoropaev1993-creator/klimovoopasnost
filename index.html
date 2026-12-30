@@ -740,6 +740,17 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="cardModal" role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="cardModalTitle">Сообщение</h2>
+        <button class="close-btn" type="button" data-close="cardModal" aria-label="Закрыть">✕</button>
+      </div>
+      <p class="hint" id="cardModalPlace"></p>
+      <p id="cardModalText"></p>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite">Ссылка скопирована</div>
 
   <script src="./parser.js"></script>
@@ -1103,6 +1114,13 @@
     function closeModal(id) {
       document.getElementById(id).classList.remove('open');
       if (lastFocusEl && typeof lastFocusEl.focus === 'function') lastFocusEl.focus();
+    }
+    function openCardDetails(a) {
+      const placeEl = document.getElementById('cardModalPlace');
+      const textEl = document.getElementById('cardModalText');
+      if (placeEl) placeEl.textContent = a.place || '';
+      if (textEl) textEl.textContent = a.originalText || a.text || '';
+      openModal('cardModal');
     }
     function closeOpenModals() {
       document.querySelectorAll('.modal-bg.open').forEach(bg => bg.classList.remove('open'));
@@ -1763,7 +1781,7 @@
 
     function balloonHtml(a) {
       const type = threatInfo(a);
-      return `<b>${escapeHtml(a.place)}</b><br>` +
+      return `<b>${escapeHtml(a.displayTitle || a.place)}</b><br>` +
         `${type.icon} ${escapeHtml(type.label)}<br>` +
         `${escapeHtml(a.text)}` +
         `<br><small>${escapeHtml(a.time)} • ${escapeHtml(a.source)}</small>`;
@@ -1971,6 +1989,10 @@
         });
       });
       const openCard = () => {
+        if (a.originalText) {
+          openCardDetails(a);
+          return;
+        }
         if (!map) return;
         if (!coords || coords[0] == null || coords[1] == null) return;
         map.setCenter(coords, circle ? 15 : 13, { duration: 400 });
@@ -2243,7 +2265,8 @@
         level: z.level || 'high',
         threatType: z.threatType || z.kind,
         kind: z.kind,
-        place: z.place,
+        place: z.displayTitle || z.place,
+        displayTitle: z.displayTitle || null,
         text: z.text,
         time: z.createdAt ? new Date(z.createdAt).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' }) : nowTime(),
         source: 'Центр ЕДДС',
@@ -2416,6 +2439,7 @@
         kind: item.kind,
         place: item.place,
         text: item.text,
+        originalText: item.originalText || '',
         time: item.time || nowTime(),
         source: item.source || 'Центр ЕДДС',
         url: item.url,
@@ -2501,7 +2525,9 @@
         const card = knownCards.get(feedItemId(item));
         if (!card) return;
         const textEl = card.querySelector('.text');
+        const placeEl = card.querySelector('.place');
         const stale = (textEl && textEl.textContent !== String(item.text || ''))
+          || (placeEl && placeEl.textContent !== String(item.place || ''))
           || (!!item.dashClear !== card.classList.contains('dash-clear'));
         if (stale) {
           card.remove();

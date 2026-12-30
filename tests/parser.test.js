@@ -1792,7 +1792,9 @@ describe('dash clears the latest FPV episode', () => {
     assert.equal(dash.allClear, true);
     assert.equal(dash.dashClear, true);
     assert.equal(dash.threatType, 'fpv');
-    assert.equal(dash.text, '-');
+    assert.equal(dash.text, 'Отбой');
+    assert.equal(dash.originalText, '-');
+    assert.equal(dash.place, 'Любечане, Новый Ропск, Соловьёвка, …');
     assert.equal(chipOf(after, 'd-dir'), 'снято отбоем');
     assert.equal(chipOf(after, 'd-sol'), 'снято отбоем');
     assert.equal(chipOf(after, 'd-road'), 'снято отбоем');
@@ -1842,6 +1844,22 @@ describe('dash clears the latest FPV episode', () => {
     assert.equal(state.active.some((z) => z.placeId === 'chernookovo'), false);
     assert.equal(chipOf(state, 'g-new'), 'снято отбоем');
     assert.equal(state.feedItems.find((item) => item.id === 'g-old').cardState, 'active');
+  });
+
+  it('titles a dash all-clear with the places it cleared and shows Отбой instead of the dash', () => {
+    const empty = parser.parsePosts([
+      { id: 'bare-dash', text: '-', createdAt: '2026-12-30T10:10:00.000Z', updatedAt: '2026-12-30T10:10:00.000Z' }
+    ], places);
+    assert.equal(empty.feedItems[0].place, 'Весь район');
+    assert.equal(empty.feedItems[0].text, 'Отбой');
+    assert.equal(empty.feedItems[0].originalText, '-');
+    assert.notEqual(empty.feedItems[0].place, 'рп. Климово');
+
+    ['Чисто', 'Отбой', 'Подавлен, чисто', 'На данный момент фиксации ФПВ нет.'].forEach((text) => {
+      const state = parser.parsePosts([{ id: 'clear-' + text, text, createdAt: '2026-12-30T11:00:00.000Z' }], places);
+      assert.equal(state.feedItems[0].place, 'Весь район', text);
+      assert.notEqual(state.feedItems[0].place, 'рп. Климово', text);
+    });
   });
 
   it('ignores info posts while walking the episode and stops at a local all-clear', () => {
@@ -1908,6 +1926,18 @@ describe('stop-wheels between settlements draws circles and a road stretch', () 
     assert.equal(state.activeRoads[0].level, 'medium');
     assert.ok(state.activeRoads[0].roadPath.length >= 2);
     assert.equal(state.activeRoads[0].roadFallback, false);
+    assert.equal(state.feedItems[0].place, 'Климово — Старый Ропск');
+    assert.equal(state.active.every((z) => z.displayTitle === 'Климово — Старый Ропск'), true);
+  });
+
+  it('titles other two-settlement stop cards without repeating the road name', () => {
+    const pair = parseOne('Чернооково, Истопки СТОП КОЛЕСА!');
+    assert.equal(pair.feedItems[0].place, 'Чернооково — Истопки');
+    const triple = parseOne('Климово Сачковичи Чернооково стоп колеса');
+    assert.equal(triple.feedItems[0].place, 'Климово — Сачковичи — Чернооково');
+    const directed = parseOne('ФПВ в напр Н Ропска со стор Любечан');
+    assert.equal(directed.feedItems[0].place.includes('Климово —'), false);
+    assert.equal(directed.feedItems[0].place.split(', ').length, new Set(directed.feedItems[0].place.split(', ')).size);
   });
 
   it('connects three settlements as consecutive pairs in written order', () => {

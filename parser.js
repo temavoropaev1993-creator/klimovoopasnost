@@ -1037,9 +1037,11 @@
     }
 
     if (zones.length > 1) {
+      const titleZones = zones.filter((z) => !(z.roadPath && z.roadPath.length >= 2));
+      const named = titleZones.length ? titleZones : zones;
       place = {
-        id: zones.map((z) => z.placeId).join(','),
-        name: zones.map((z) => z.place).join(', '),
+        id: named.map((z) => z.placeId).join(','),
+        name: uniqueShortNames(named.map((z) => z.place)).join(', '),
         lat: zones[0].lat,
         lon: zones[0].lon,
         kind: 'settlement'
@@ -1047,6 +1049,55 @@
     }
 
     return { place, road: usedRoad, matched, highlight, radius, zones, unnamed, flight };
+  }
+
+  function shortPlaceName(name) {
+    return String(name || '').replace(/^рп\.\s+/i, '').trim();
+  }
+
+  function uniqueShortNames(names) {
+    const out = [];
+    const seen = new Set();
+    (names || []).forEach((name) => {
+      const short = shortPlaceName(name);
+      if (!short || seen.has(short)) return;
+      seen.add(short);
+      out.push(short);
+    });
+    return out;
+  }
+
+  function formatClearTitle(names) {
+    const uniq = uniqueShortNames(names);
+    if (!uniq.length) return 'Весь район';
+    if (uniq.length <= 3) return uniq.join(', ');
+    return uniq.slice(0, 3).join(', ') + ', …';
+  }
+
+  function corridorTitle(settlements) {
+    return uniqueShortNames((settlements || []).map((place) => place && place.name)).join(' — ');
+  }
+
+  function titlePlacesFromItem(item) {
+    if (!item) return [];
+    if (Array.isArray(item.titlePlaces) && item.titlePlaces.length) return item.titlePlaces.slice();
+    const zones = Array.isArray(item.zones) ? item.zones : [];
+    const circles = zones.filter((z) => !(z.roadPath && z.roadPath.length >= 2));
+    const source = circles.length ? circles : zones;
+    return uniqueShortNames(source.map((z) => z.place));
+  }
+
+  function titlePlacesFromZones(zones) {
+    const names = [];
+    (zones || []).forEach((zone) => {
+      if (!zone) return;
+      if (zone.roadPath && zone.roadPath.length >= 2) {
+        String(zone.place || '').split(/\s+[—–-]\s+/).forEach((part) => names.push(part));
+        return;
+      }
+      names.push(zone.place);
+    });
+    return uniqueShortNames(names);
   }
 
   function formatPostTime(iso) {
@@ -1261,9 +1312,12 @@
       zoneFate[id] = { state: state, chip: chip };
     }
 
+    let clearedNow = [];
+
     function takeZone(index, atMs, chip) {
       const zone = active[index];
       if (!zone) return;
+      clearedNow.push(zone);
       if (zonePastTtl(zone, atMs)) noteFate(zone, 'expired', 'истекло');
       else noteFate(zone, 'cleared', chip || 'снято отбоем');
       active.splice(index, 1);
@@ -1291,6 +1345,7 @@
     }
 
     list.forEach((post) => {
+      clearedNow = [];
       const text = post && post.text != null ? String(post.text) : '';
       const textNorm = normalizeText(text);
       const dashClear = isDashClearText(text);
@@ -1415,6 +1470,24 @@
         item.level = 'low';
         item.feedOnly = false;
         item.zones = [];
+        item.originalText = text;
+        item.text = 'Отбой';
+      }
+
+      const namedSettlements = settlementsInWrittenOrder(text, settlementMatches(matchPlaces(text, db)), db);
+      if (!dashClear && (kind === 'fpv' || kind === 'uav' || kind === 'ambush' || kind === 'correction')) {
+        const flight = (loc.flight && (loc.flight.origin || loc.flight.dest)) ? loc.flight : directedFlight(text, db);
+        if (flight && flight.origin) {
+          const rest = namedSettlements.filter((place) => place.id !== flight.origin.id);
+          item.titlePlaces = uniqueShortNames([flight.origin.name].concat(rest.map((place) => place.name)));
+        } else {
+          item.titlePlaces = uniqueShortNames(namedSettlements.map((place) => place.name));
+        }
+      }
+      if (!dashClear && isStopWheels(textNorm) && !isPossible(textNorm) && !isConfirmedFpv(textNorm) && namedSettlements.length >= 2 && !wantsExplicitRoadStretch(text, textNorm)) {
+        item.place = corridorTitle(namedSettlements);
+        item.displayTitle = item.place;
+        item.titlePlaces = uniqueShortNames(namedSettlements.map((place) => place.name));
       }
 
       if (isMissileClearText(textNorm)) {
@@ -1470,6 +1543,8 @@
         for (let i = active.length - 1; i >= 0; i -= 1) {
           if (zoneBelongsToPost(active[i], item.id)) takeZone(i, eventAt, 'снято отбоем');
         }
+        item.place = formatClearTitle(titlePlacesFromZones(clearedNow));
+        item.placeId = null;
         lastCorrectionTarget = null;
       } else if (dashClear) {
         const episodeIds = new Set(collectFpvEpisodeIds(feedChrono));
@@ -1478,10 +1553,25 @@
           if (z.kind !== 'fpv' && z.kind !== 'uav') continue;
           if (episodeIds.has(zonePostId(z))) takeZone(i, eventAt, 'снято отбоем');
         }
+        const names = [];
+        feedChrono.forEach((prev) => {
+          if (episodeIds.has(String(prev.id))) names.push.apply(names, titlePlacesFromItem(prev));
+        });
+        item.place = formatClearTitle(names.length ? names : titlePlacesFromZones(clearedNow));
+        item.placeId = null;
         lastClearAt = createdAt;
         lastCorrectionTarget = null;
       } else if (kind === 'all_clear') {
         clearAll(eventAt);
+        const clearedIds = new Set(clearedNow.map((zone) => zonePostId(zone)));
+        const names = [];
+        feedChrono.forEach((prev) => {
+          if (clearedIds.has(String(prev.id))) names.push.apply(names, titlePlacesFromItem(prev));
+        });
+        item.place = formatClearTitle(names.length ? names : titlePlacesFromZones(clearedNow));
+        item.placeId = null;
+        item.lat = null;
+        item.lon = null;
         lastClearAt = createdAt;
         lastCorrectionTarget = null;
       } else if (kind === 'strike') {
@@ -1669,6 +1759,7 @@
             roadFrom: zone.roadFrom || null,
             roadTo: zone.roadTo || null,
             roadFallback: !!zone.roadFallback,
+            displayTitle: item.displayTitle || null,
             highlight: zone.highlight || item.highlight,
             radius: zone.radius || item.radius,
             level: zone.level || item.level || 'high',
