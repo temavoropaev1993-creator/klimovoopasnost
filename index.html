@@ -1811,7 +1811,7 @@
           strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
         });
         line = new ymaps.Polyline(path, { balloonContent: balloon }, {
-          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, zIndex: 640
+          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
         });
         map.geoObjects.add(lineOutline);
         map.geoObjects.add(line);
@@ -1940,7 +1940,7 @@
       const type = threatInfo(a);
       const div = document.createElement('div');
       const unknown = !!(a.unnamed || a.districtThreat);
-      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear ? ' dash-clear' : ''}`;
+      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear ? ' dash-clear' : ''}${a.ttlGone ? ' expired' : ''}`;
       div.tabIndex = 0;
       div.setAttribute('role', 'button');
       if (a.id) div.dataset.feedId = String(a.id);
@@ -2115,12 +2115,14 @@
       feedMode = 'demo';
       ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
       recomputeOverallStatus();
-      loadPlacesDb().then(() => {
+      loadPlacesDb().then(async () => {
+        await loadStopRoads();
         const parsed = KlimovoParser.parsePosts([{
           id: 'preview-1',
           text: String(text || ''),
           createdAt: new Date().toISOString()
         }], placesDb);
+        await resolveFallbackStopRoads(parsed);
         applyLiveState({ fetchedAt: new Date().toISOString(), posts: [] }, parsed, { announceNew: false });
         const zone = (parsed.active || [])[0];
         if (zone) focusDemoAlert(liveAlertFromZone(zone));
@@ -2148,6 +2150,91 @@
       return placesDb;
     }
 
+    const STOP_ROAD_CACHE_PREFIX = 'klimovo-stop-road:';
+    let stopRoadsLoaded = false;
+
+    function stopRoadPairKey(idA, idB) {
+      return [String(idA || ''), String(idB || '')].sort().join('|');
+    }
+
+    async function loadStopRoads() {
+      await loadPlacesDb();
+      if (stopRoadsLoaded) return placesDb.stopRoads || {};
+      stopRoadsLoaded = true;
+      try {
+        const res = await fetch('./data/klimovo-stop-roads.json', { cache: 'force-cache' });
+        if (!res.ok) throw new Error('stop roads http ' + res.status);
+        const data = await res.json();
+        placesDb.stopRoads = data && data.pairs && typeof data.pairs === 'object' ? data.pairs : {};
+      } catch (e) {
+        placesDb.stopRoads = placesDb.stopRoads || {};
+      }
+      return placesDb.stopRoads;
+    }
+
+    function readCachedStopRoad(key) {
+      try {
+        const raw = localStorage.getItem(STOP_ROAD_CACHE_PREFIX + key);
+        const path = raw ? JSON.parse(raw) : null;
+        return Array.isArray(path) && path.length >= 2 ? path : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function writeCachedStopRoad(key, path) {
+      try { localStorage.setItem(STOP_ROAD_CACHE_PREFIX + key, JSON.stringify(path)); } catch (e) {}
+    }
+
+    async function fetchOsrmStopRoad(fromPlace, toPlace) {
+      const url = 'https://router.project-osrm.org/route/v1/driving/'
+        + fromPlace.lon + ',' + fromPlace.lat + ';' + toPlace.lon + ',' + toPlace.lat
+        + '?overview=simplified&geometries=geojson';
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('osrm http ' + res.status);
+      const data = await res.json();
+      const coords = data && data.routes && data.routes[0] && data.routes[0].geometry && data.routes[0].geometry.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) throw new Error('osrm empty');
+      return coords.map(pt => [pt[1], pt[0]]);
+    }
+
+    async function resolveFallbackStopRoads(parsed) {
+      if (!parsed || !Array.isArray(parsed.active) || !placesDb) return false;
+      const places = Array.isArray(placesDb.places) ? placesDb.places : [];
+      let changed = false;
+      for (const zone of parsed.active) {
+        if (!zone || !zone.roadFallback || !zone.roadFrom || !zone.roadTo) continue;
+        const key = stopRoadPairKey(zone.roadFrom, zone.roadTo);
+        let path = (placesDb.stopRoads && placesDb.stopRoads[key]) || readCachedStopRoad(key);
+        if (!path) {
+          const fromPlace = places.find(p => p.id === zone.roadFrom);
+          const toPlace = places.find(p => p.id === zone.roadTo);
+          if (fromPlace && toPlace && fromPlace.lat != null && toPlace.lat != null) {
+            try {
+              path = await fetchOsrmStopRoad(fromPlace, toPlace);
+              writeCachedStopRoad(key, path);
+              if (!placesDb.stopRoads) placesDb.stopRoads = {};
+              placesDb.stopRoads[key] = path;
+            } catch (e) {
+              path = null;
+            }
+          }
+        }
+        if (path && path.length >= 2) {
+          zone.roadPath = path;
+          zone.roadFallback = false;
+          const mid = path[Math.floor(path.length / 2)];
+          zone.lat = mid[0];
+          zone.lon = mid[1];
+          changed = true;
+        }
+      }
+      if (changed) {
+        parsed.activeRoads = parsed.active.filter(z => z.roadPath && z.roadPath.length >= 2 && !z.unnamed);
+      }
+      return changed;
+    }
+
     function liveAlertFromZone(z) {
       return {
         id: z.id,
@@ -2163,6 +2250,9 @@
         url: z.url,
         roadId: z.roadId,
         roadPath: z.roadPath,
+        roadFrom: z.roadFrom || null,
+        roadTo: z.roadTo || null,
+        roadFallback: !!z.roadFallback,
         highlight: z.highlight,
         radius: z.radius,
         untilClear: !!z.untilClear,
@@ -2199,7 +2289,7 @@
           strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
         });
         line = new ymaps.Polyline(path, { balloonContent: balloon }, {
-          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, zIndex: 640
+          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
         });
         map.geoObjects.add(lineOutline);
         map.geoObjects.add(line);
@@ -2275,9 +2365,17 @@
         const key = liveZoneKey(z);
         const existing = liveZoneKeys.get(key);
         if (existing) {
-          existing.level = z.level || existing.level;
-          existing.place = z.place || existing.place;
-          return;
+          const nextPath = Array.isArray(z.roadPath) ? z.roadPath : null;
+          const prevPath = Array.isArray(existing.path) ? existing.path : null;
+          const pathChanged = !!(nextPath && (!prevPath || nextPath.length !== prevPath.length || nextPath[0][0] !== prevPath[0][0] || nextPath[nextPath.length - 1][1] !== prevPath[prevPath.length - 1][1]));
+          if (pathChanged) {
+            removeZone(existing, 'обновление маршрута');
+            liveZoneKeys.delete(key);
+          } else {
+            existing.level = z.level || existing.level;
+            existing.place = z.place || existing.place;
+            return;
+          }
         }
         const drawn = drawLiveZone(z, false);
         if (drawn) newMapped.push(z);
@@ -2480,11 +2578,13 @@
       }
     }
 
-    function restoreLiveCache() {
+    async function restoreLiveCache() {
       try {
         const cached = JSON.parse(readStorage(LIVE_CACHE_KEY) || 'null');
         if (!cached || !cached.payload || !window.KlimovoParser) return false;
+        await loadStopRoads();
         const parsed = KlimovoParser.parseFeed(cached.payload, placesDb);
+        await resolveFallbackStopRoads(parsed);
         liveWarning = 'Показаны последние сохранённые сообщения · нет свежего ответа ленты';
         applyLiveState(cached.payload, parsed, { announceNew: false });
         return true;
@@ -2512,6 +2612,7 @@
       liveFetchInFlight = true;
       try {
         await loadPlacesDb();
+        await loadStopRoads();
         let payload;
         let historyFallback = false;
         try {
@@ -2526,6 +2627,7 @@
         }
         if (!window.KlimovoParser) throw new Error('parser unavailable');
         const parsed = KlimovoParser.parseFeed(payload, placesDb);
+        await resolveFallbackStopRoads(parsed);
         writeStorage(LIVE_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), payload }));
         liveWarning = historyFallback
           ? 'История из бакета недоступна · показана живая лента функции'
@@ -2535,7 +2637,7 @@
         liveWarning = lastUpdatedAt
           ? 'Живая лента временно недоступна · показаны последние полученные сообщения'
           : 'Не удалось получить живую ленту ЕДДС. Проверьте адрес прокси или истории.';
-        if (!liveReady) restoreLiveCache();
+        if (!liveReady) await restoreLiveCache();
         renderFreshness();
       } finally {
         liveFetchInFlight = false;
@@ -2550,8 +2652,7 @@
       ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
       fitDemoBounds(0);
       loadPlacesDb().then(() => {
-        restoreLiveCache();
-        pollLiveFeed();
+        restoreLiveCache().finally(() => pollLiveFeed());
       });
       if (livePollTimer) clearInterval(livePollTimer);
       livePollTimer = setInterval(() => {

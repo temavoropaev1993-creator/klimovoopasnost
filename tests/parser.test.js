@@ -412,14 +412,20 @@ describe('new places, abbreviations and display rules', () => {
 
     const pair = parseOne('Чернооково, Истопки СТОП КОЛЕСА!');
     assert.equal(parser.threatTypeOf('Чернооково, Истопки СТОП КОЛЕСА!', {}), 'fpv');
-    assert.equal(pair.active.length, 2);
-    assert.deepEqual(pair.active.map((z) => z.placeId).sort(), ['chernookovo', 'istopki']);
-    assert.equal(pair.active.every((z) => z.kind === 'fpv' && z.highlight === 'threat_circle' && z.level === 'medium' && !z.roadId), true);
+    assert.equal(pair.activeZones.length, 2);
+    assert.deepEqual(pair.activeZones.map((z) => z.placeId).sort(), ['chernookovo', 'istopki']);
+    assert.equal(pair.activeZones.every((z) => z.kind === 'fpv' && z.highlight === 'threat_circle' && z.level === 'medium' && !z.roadId), true);
+    assert.equal(pair.activeRoads.length, 1);
+    assert.equal(pair.activeRoads[0].level, 'medium');
+    assert.equal(pair.activeRoads[0].highlight, 'fpv_road');
+    assert.ok(pair.activeRoads[0].roadPath.length >= 2);
 
     const spaced = parseOne('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!');
-    assert.equal(spaced.active.length, 2);
-    assert.deepEqual(spaced.active.map((z) => z.placeId).sort(), ['klimovo', 'sachkovichi']);
-    assert.equal(spaced.active.every((z) => z.kind === 'fpv' && z.level === 'medium' && !z.roadPath), true);
+    assert.equal(spaced.activeZones.length, 2);
+    assert.deepEqual(spaced.activeZones.map((z) => z.placeId).sort(), ['klimovo', 'sachkovichi']);
+    assert.equal(spaced.activeZones.every((z) => z.kind === 'fpv' && z.level === 'medium' && !z.roadPath), true);
+    assert.equal(spaced.activeRoads.length, 1);
+    assert.ok(spaced.activeRoads[0].roadPath.length >= 2);
   });
 
   it('keeps confirmed FPV without возможно as a red high zone', () => {
@@ -544,12 +550,14 @@ describe('new places, abbreviations and display rules', () => {
     });
 
     const spaced = parseOne('Климово Сачковичи СТОП ДВИЖЕНИЕ!!!!!');
-    assert.equal(spaced.active.length, 2);
+    assert.equal(spaced.activeZones.length, 2);
+    assert.equal(spaced.activeRoads.length, 1);
     assert.equal(spaced.active.every((z) => z.kind === 'fpv'), true);
 
     const commaPair = parseOne('Чернооково, Истопки СТОП КОЛЕСА!');
-    assert.equal(commaPair.active.length, 2);
-    assert.equal(commaPair.active.every((z) => z.kind === 'fpv' && z.level === 'medium' && !z.roadId), true);
+    assert.equal(commaPair.activeZones.length, 2);
+    assert.equal(commaPair.activeZones.every((z) => z.kind === 'fpv' && z.level === 'medium' && !z.roadId), true);
+    assert.equal(commaPair.activeRoads.length, 1);
 
     const confirmed = parseOne('ФПВ в Сачковичах.......');
     assert.equal(confirmed.active[0].level, 'high');
@@ -1879,5 +1887,92 @@ describe('dash clears the latest FPV episode', () => {
     assert.equal(merged[0].text, '-');
     assert.equal(merged[0].updatedAt, '2026-12-30T10:12:00.000Z');
     assert.equal(proxy.historyChanged(stored, merged), true);
+  });
+});
+
+describe('stop-wheels between settlements draws circles and a road stretch', () => {
+  it('keeps a single-settlement stop as a yellow circle only', () => {
+    const one = parseOne('Сачковичи СТОП КОЛЁСА');
+    assert.equal(one.activeZones.length, 1);
+    assert.equal(one.activeRoads.length, 0);
+    assert.equal(one.active[0].placeId, 'sachkovichi');
+    assert.equal(one.active[0].highlight, 'threat_circle');
+  });
+
+  it('draws yellow circles and the existing road for «Климово Ст Ропск стоп колеса»', () => {
+    const state = parseOne('Климово Ст Ропск стоп колеса');
+    assert.deepEqual(state.activeZones.map((z) => z.placeId).sort(), ['klimovo', 'stary-ropsk']);
+    assert.equal(state.activeZones.every((z) => z.level === 'medium' && z.highlight === 'threat_circle'), true);
+    assert.equal(state.activeRoads.length, 1);
+    assert.equal(state.activeRoads[0].roadId, 'klimovo-stary-ropsk');
+    assert.equal(state.activeRoads[0].level, 'medium');
+    assert.ok(state.activeRoads[0].roadPath.length >= 2);
+    assert.equal(state.activeRoads[0].roadFallback, false);
+  });
+
+  it('connects three settlements as consecutive pairs in written order', () => {
+    const state = parseOne('Климово Сачковичи Чернооково стоп колеса');
+    assert.equal(state.activeZones.length, 3);
+    assert.deepEqual(state.activeZones.map((z) => z.placeId).sort(), ['chernookovo', 'klimovo', 'sachkovichi']);
+    assert.equal(state.activeRoads.length, 2);
+    const roadIds = state.activeRoads.map((z) => z.roadId).sort();
+    assert.equal(roadIds.includes('klimovo-sachkovichi'), true);
+    assert.equal(state.activeRoads.every((z) => z.level === 'medium' && z.roadPath.length >= 2), true);
+  });
+
+  it('keeps an explicit трасса/дорога message as the stretch only', () => {
+    const highway = parseOne('трасса Климово – Новозыбков СТОП КОЛЕСА');
+    assert.equal(highway.active.length, 1);
+    assert.equal(highway.active[0].highlight, 'fpv_road');
+    assert.equal(highway.activeZones.length, 0);
+    assert.equal(highway.activeRoads.length, 1);
+  });
+
+  it('falls back to a straight line when no stored road connects the pair', () => {
+    const state = parseOne('Климово Хохловка стоп колеса');
+    assert.deepEqual(state.activeZones.map((z) => z.placeId).sort(), ['khokhlovka', 'klimovo']);
+    assert.equal(state.activeRoads.length, 1);
+    assert.equal(state.activeRoads[0].roadFallback, true);
+    assert.equal(state.activeRoads[0].roadPath.length, 2);
+  });
+
+  it('uses a lazily stored pair route when the places dictionary has no road', () => {
+    const db = Object.assign({}, places, {
+      stopRoads: {
+        'khokhlovka|klimovo': [[52.379, 32.197], [52.4, 32.21], [52.433, 32.228]]
+      }
+    });
+    const state = parser.parsePosts([{
+      id: 'stored-road',
+      text: 'Климово Хохловка стоп колеса',
+      createdAt: '2026-12-30T12:00:00.000Z'
+    }], db);
+    assert.equal(state.activeRoads.length, 1);
+    assert.equal(state.activeRoads[0].roadFallback, false);
+    assert.equal(state.activeRoads[0].roadPath.length, 3);
+  });
+
+  it('clears the stop road with the same отбой, dash and TTL rules as the circles', () => {
+    const posts = [
+      { id: 'sr1', text: 'Климово Ст Ропск стоп колеса', createdAt: '2026-12-30T10:32:23.334Z' },
+      { id: 'sr2', text: '-', createdAt: '2026-12-30T10:40:00.000Z' }
+    ];
+    const live = parser.parsePosts(posts.slice(0, 1), places, { now: '2026-12-30T10:32:23.334Z' });
+    assert.equal(live.activeRoads.length, 1);
+    assert.equal(live.activeZones.length, 2);
+
+    const dashed = parser.parsePosts(posts, places, { now: '2026-12-30T10:40:00.000Z' });
+    assert.equal(dashed.active.length, 0);
+    assert.equal(dashed.feedItems.find((item) => item.id === 'sr1').ttlChip, 'снято отбоем');
+
+    const expired = parser.parsePosts(posts.slice(0, 1), places, { now: '2026-12-30T11:12:23.334Z' });
+    assert.equal(expired.active.length, 0);
+    assert.equal(expired.feedItems[0].ttlChip, 'истекло');
+
+    const cleared = parser.parsePosts([
+      { id: 'sr3', text: 'Климово Ст Ропск стоп колеса', createdAt: '2026-12-30T10:32:23.334Z' },
+      { id: 'sr4', text: 'Чисто', createdAt: '2026-12-30T10:35:00.000Z' }
+    ], places, { now: '2026-12-30T10:35:00.000Z' });
+    assert.equal(cleared.active.length, 0);
   });
 });

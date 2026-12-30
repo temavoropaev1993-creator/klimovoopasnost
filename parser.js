@@ -278,6 +278,121 @@
     return roads.find((road) => roadConnects(road, idA, idB)) || null;
   }
 
+  function stopRoadPairKey(idA, idB) {
+    return [String(idA || ''), String(idB || '')].sort().join('|');
+  }
+
+  function decodePolyline5(encoded) {
+    const str = String(encoded || '');
+    const path = [];
+    let index = 0;
+    let lat = 0;
+    let lon = 0;
+    function nextDelta() {
+      let result = 0;
+      let shift = 0;
+      let byte = 0;
+      do {
+        byte = str.charCodeAt(index) - 63;
+        index += 1;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20 && index <= str.length);
+      return (result & 1) ? ~(result >> 1) : (result >> 1);
+    }
+    while (index < str.length) {
+      lat += nextDelta();
+      lon += nextDelta();
+      path.push([lat / 1e5, lon / 1e5]);
+    }
+    return path;
+  }
+
+  function decodeStopRoadPath(value) {
+    if (Array.isArray(value) && value.length >= 2) return value;
+    if (typeof value === 'string' && value) {
+      const path = decodePolyline5(value);
+      return path.length >= 2 ? path : null;
+    }
+    return null;
+  }
+
+  function settlementsInWrittenOrder(text, settlements, db) {
+    const original = String(text || '');
+    const hay = normalizeText(original);
+    const data = placesDb(db);
+    const abbr = data.abbreviations || {};
+    function firstIndex(place) {
+      let best = Infinity;
+      const needles = [place && place.name].concat((place && place.aliases) || []).concat((place && place.stems) || []);
+      Object.keys(abbr).forEach((key) => {
+        if (abbr[key] && abbr[key].id === place.id) needles.push(key);
+      });
+      needles.forEach((needle) => {
+        const n = normalizeText(needle);
+        if (!n) return;
+        const idx = hay.indexOf(n);
+        if (idx >= 0 && idx < best) best = idx;
+      });
+      return best;
+    }
+    return (settlements || []).slice().sort((a, b) => {
+      const ia = firstIndex(a);
+      const ib = firstIndex(b);
+      if (ia !== ib) return ia - ib;
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+
+  function resolveStopRoad(fromPlace, toPlace, db) {
+    if (!fromPlace || !toPlace || fromPlace.id === toPlace.id) return null;
+    const data = placesDb(db);
+    const known = findRoadByPair(fromPlace.id, toPlace.id, data);
+    if (known && Array.isArray(known.path) && known.path.length >= 2) {
+      return {
+        id: known.id,
+        name: known.name || (fromPlace.name + ' — ' + toPlace.name),
+        path: known.path,
+        from: fromPlace.id,
+        to: toPlace.id,
+        fallback: false
+      };
+    }
+    const key = stopRoadPairKey(fromPlace.id, toPlace.id);
+    const stored = decodeStopRoadPath(data.stopRoads && data.stopRoads[key]);
+    if (stored) {
+      return {
+        id: 'stop-' + key.replace('|', '-'),
+        name: fromPlace.name + ' — ' + toPlace.name,
+        path: stored,
+        from: fromPlace.id,
+        to: toPlace.id,
+        fallback: false
+      };
+    }
+    if (fromPlace.lat == null || fromPlace.lon == null || toPlace.lat == null || toPlace.lon == null) return null;
+    return {
+      id: 'stop-' + key.replace('|', '-'),
+      name: fromPlace.name + ' — ' + toPlace.name,
+      path: [[fromPlace.lat, fromPlace.lon], [toPlace.lat, toPlace.lon]],
+      from: fromPlace.id,
+      to: toPlace.id,
+      fallback: true
+    };
+  }
+
+  function zoneFromStopRoad(road, level) {
+    const zone = zoneFromRoad({
+      id: road.id,
+      name: road.name,
+      path: road.path
+    }, 'fpv_road', level || 'medium');
+    zone.roadFrom = road.from;
+    zone.roadTo = road.to;
+    zone.roadFallback = !!road.fallback;
+    return zone;
+  }
+
   function hyphenatedPairScore(original, placeA, placeB) {
     const raw = String(original || '').toLowerCase().replace(/ё/g, 'е');
     const namesA = [placeA.name].concat(placeA.aliases || []).map((s) => normalizeText(s)).filter((s) => s.length >= 4);
@@ -823,6 +938,13 @@
           medium
         ));
         if (circleTargets.length) place = circleTargets[0];
+        if (stopWheels && !possible && settlements.length >= 2) {
+          const ordered = settlementsInWrittenOrder(original, settlements, db);
+          for (let i = 0; i < ordered.length - 1; i += 1) {
+            const road = resolveStopRoad(ordered[i], ordered[i + 1], db);
+            if (road) zones.push(zoneFromStopRoad(road, medium));
+          }
+        }
       }
     } else if (confirmedFpv && stopWheels) {
       let confirmed = landmarks[0] || null;
@@ -1544,6 +1666,9 @@
             lon: zone.lon,
             roadId: zone.roadId || (idx === 0 ? item.roadId : null),
             roadPath: zone.roadPath || (idx === 0 ? item.roadPath : null),
+            roadFrom: zone.roadFrom || null,
+            roadTo: zone.roadTo || null,
+            roadFallback: !!zone.roadFallback,
             highlight: zone.highlight || item.highlight,
             radius: zone.radius || item.radius,
             level: zone.level || item.level || 'high',
@@ -1599,7 +1724,7 @@
     });
 
     const mapped = active.filter((z) => !z.unnamed && z.lat != null && z.lon != null);
-    const activeZones = mapped.filter((z) => !z.roadPath);
+    const activeZones = mapped.filter((z) => !(z.roadPath && z.roadPath.length >= 2));
     const activeRoads = mapped.filter((z) => z.roadPath && z.roadPath.length >= 2);
     const districtThreats = active.filter((z) => z.unnamed || z.districtThreat);
     const allClear = active.length === 0;
