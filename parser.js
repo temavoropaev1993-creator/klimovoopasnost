@@ -102,6 +102,7 @@
     const abbr = data.abbreviations || {};
     Object.keys(abbr).forEach((key) => {
       const meta = abbr[key] || {};
+      if (!meta.id || meta.alert) return;
       const matched = meta.uppercase ? hasUpperAbbr(original, key) : hasWord(hay, key);
       if (matched) {
         const place = data.places.find((p) => p.id === meta.id);
@@ -119,7 +120,7 @@
       aliases.forEach((alias) => {
         const a = normalizeText(alias);
         if (!a) return;
-        if (wholeWord || a.length <= 3) {
+        if (wholeWord || a.length <= 3 || a === 'с ропск') {
           if (hasWord(hay, a)) add(place, 70 + a.length);
         } else if (hay.includes(a)) {
           add(place, 50 + a.length);
@@ -192,6 +193,12 @@
       settlementNeedlesLong(place).forEach((needle) => {
         const idx = hay.indexOf(needle);
         if (idx < 0) return;
+        if (needle === 'с ропск') {
+          const before = idx === 0 ? '' : hay.charAt(idx - 1);
+          const after = hay.charAt(idx + needle.length);
+          if (before && /[a-zа-я0-9]/.test(before)) return;
+          if (after && /[a-zа-я0-9]/.test(after)) return;
+        }
         if (idx < bestIdx || (idx === bestIdx && needle.length > bestLen)) {
           best = place;
           bestIdx = idx;
@@ -221,7 +228,8 @@
     const matched = matchPlaces(original, db);
     const settlements = settlementMatches(matched);
     const originHit = firstSettlementAfter(hay, /(?:со\s+сторон[а-я]*|со\s+стор)\s+/, settlements)
-      || firstSettlementAfter(hay, /(?:^|[^а-я0-9])от\s+/, settlements);
+      || firstSettlementAfter(hay, /(?:^|[^а-я0-9])от\s+/, settlements)
+      || firstSettlementAfter(hay, /(?:^|[^а-я0-9])с\s+/, settlements);
     let origin = originHit ? originHit.place : null;
     const destHit = firstSettlementAfter(hay, /(?:в\s+сторону|в\s+направлени[а-я]*|направлени[а-я]*)\s+/, settlements);
     let dest = destHit ? destHit.place : null;
@@ -448,8 +456,12 @@
     return !!incomingPlaceHint(textNorm);
   }
 
+  function hasRoAbbr(textNorm) {
+    return hasWord(textNorm, 'ро') || hasWord(textNorm, 'po');
+  }
+
   function isMissileText(textNorm) {
-    return /ракетн/.test(textNorm);
+    return /ракетн/.test(textNorm) || hasRoAbbr(textNorm);
   }
 
   function isMissileAlertText(textNorm) {
@@ -477,7 +489,7 @@
   }
 
   function isFullAllClear(textNorm, db) {
-    if (/ракетн/.test(textNorm)) return false;
+    if (isMissileText(textNorm)) return false;
     if (hasOtboy(textNorm)) return true;
     if (hasCalmWord(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
     if (hasNoFixationPhrase(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
@@ -494,7 +506,7 @@
   }
 
   function isLocalAllClear(textNorm, db) {
-    if (/ракетн/.test(textNorm)) return false;
+    if (isMissileText(textNorm)) return false;
     if (hasOtboy(textNorm)) return false;
     if (hasCalmWord(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
     if (hasNoFixationPhrase(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
@@ -510,14 +522,14 @@
   }
 
   function isFpvRedClear(textNorm) {
-    if (/ракетн/.test(textNorm)) return false;
+    if (isMissileText(textNorm)) return false;
     if (hasOtboy(textNorm) || hasCalmWord(textNorm) || hasNoFixationPhrase(textNorm)) return false;
     if (!hasFpvWord(textNorm)) return false;
     return hasSuppressedWord(textNorm) || hasWorkedOffWord(textNorm);
   }
 
   function isStrikeClear(textNorm) {
-    if (/ракетн/.test(textNorm)) return false;
+    if (isMissileText(textNorm)) return false;
     if (hasOtboy(textNorm) || hasCalmWord(textNorm)) return false;
     if (isFpvRedClear(textNorm)) return false;
     return hasStrikeWord(textNorm);
@@ -577,7 +589,7 @@
   function threatTypeOf(textNorm, post, db) {
     if (isForwardedRegional(post, textNorm)) return 'info';
     if (isCorrection(textNorm)) return 'correction';
-    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !/ракетн/.test(textNorm))) return 'all_clear';
+    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !isMissileText(textNorm))) return 'all_clear';
     if (isLocalAllClear(textNorm, db)) return 'all_clear_local';
     if (isFpvRedClear(textNorm)) return 'all_clear_local';
     if (isStrikeClear(textNorm)) return 'strike';
@@ -730,6 +742,7 @@
     const pairRoad = (twoSettlements || explicitRoad) ? road : null;
     const flight = directedFlight(original, db);
     const directedPairZones = (kind === 'fpv' || kind === 'uav') && flight.pair && !zhdun && !stopWheels && !possible && !landmarks[0];
+    const multiSettlementFpv = (kind === 'fpv' || kind === 'uav') && confirmedFpv && settlements.length >= 2 && !flight.pair && !zhdun && !stopWheels && !possible && !landmarks[0];
 
     let highlight = 'threat_circle';
     let place = landmarks[0] || settlements[0] || null;
@@ -768,6 +781,16 @@
         )
       ];
       place = flight.origin;
+    } else if (multiSettlementFpv) {
+      highlight = 'threat_circle';
+      usedRoad = null;
+      zones = settlements.map((item) => zoneFromPlace(
+        item,
+        'threat_circle',
+        settlementRadius(item),
+        'high'
+      ));
+      place = settlements[0];
     } else if (zhdun) {
       if (pairRoad && (explicitRoad || twoSettlements || towardOne)) {
         usedRoad = pairRoad;

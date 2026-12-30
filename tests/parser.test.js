@@ -1555,3 +1555,194 @@ describe('directed FPV: origin red, destination yellow', () => {
     assert.equal(cleared.active.length, 0);
   });
 });
+
+describe('РО is missile danger only', () => {
+  const missileText = 'РАКЕТНАЯ ОПАСНОСТЬ! На территории БРЯНСКОЙ ОБЛАСТИ 30.12.2026! Запущена система оповещения.';
+
+  function zoneLevel(state, placeId) {
+    const zone = state.active.find((z) => z.placeId === placeId);
+    return zone ? zone.level : null;
+  }
+
+  it('treats РО as a whole-word missile abbreviation, not as a place', () => {
+    assert.equal(places.abbreviations['РО'].name, 'ракетная опасность');
+    assert.equal(places.abbreviations['РО'].alert, true);
+    assert.equal(places.abbreviations['РО'].id, undefined);
+    assert.equal(parser.matchPlaces('РО', places).length, 0);
+    assert.equal(parser.matchPlaces('отбой РО', places).length, 0);
+    assert.equal(parser.matchPlaces('внимание РО', places).length, 0);
+
+    ['РО', 'ро', 'Ро', 'PO', 'po', 'внимание РО', 'объявлена РО', 'Внимание! Ро'].forEach((text) => {
+      const state = parser.parsePosts([
+        { id: 'ro-alert', text, createdAt: '2026-12-30T08:33:35.289Z' }
+      ], places, { now: '2026-12-30T08:40:00.000Z' });
+      assert.equal(parser.threatTypeOf(text, {}, places), 'info', text);
+      assert.ok(state.missileAlert, text);
+      assert.equal(state.missileAlert.active, true, text);
+      assert.equal(state.active.length, 0, text);
+    });
+
+    ['Ропск', 'ФПВ в Ропске', 'рота', 'Новы Ропск', 'Ст Ропск', 'по дороге'].forEach((text) => {
+      const state = parser.parsePosts([
+        { id: 'not-ro', text, createdAt: '2026-12-30T08:33:35.289Z' }
+      ], places, { now: '2026-12-30T08:40:00.000Z' });
+      assert.equal(state.missileAlert, null, text);
+    });
+  });
+
+  it('lets отбой РО clear only the missile banner', () => {
+    [
+      'отбой РО',
+      'РО отбой',
+      'Отбой Ро',
+      'отбой PO',
+      'отбой ракетной опасности',
+      'ОТБОЙ ракетной опасности!'
+    ].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, {}, places), 'info', text);
+    });
+
+    const kept = parser.parsePosts([
+      { id: 'z-fpv', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T09:00:00.000Z' },
+      { id: 'z-yellow', text: 'Климово стоп колеса', createdAt: '2026-12-30T09:01:00.000Z' },
+      { id: 'z-zhdun', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-30T09:02:00.000Z' },
+      { id: 'z-road', text: 'Климово- Сачковичи СТОП КОЛЕСА', createdAt: '2026-12-30T09:03:00.000Z' },
+      { id: 'z-unknown', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T09:04:00.000Z' },
+      { id: 'z-missile', text: missileText, createdAt: '2026-12-30T09:05:00.000Z' },
+      { id: 'z-ro-clear', text: 'отбой РО', createdAt: '2026-12-30T09:06:00.000Z' }
+    ], places, { now: '2026-12-30T09:07:00.000Z' });
+
+    assert.equal(kept.missileAlert, null);
+    assert.equal(kept.allClear, false);
+    assert.equal(kept.statusLevel, 'high');
+    assert.equal(kept.active.some((z) => z.placeId === 'sachkovichi' && z.level === 'high'), true);
+    assert.equal(kept.active.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
+    assert.equal(kept.active.some((z) => z.kind === 'ambush'), true);
+    assert.equal(kept.activeRoads.length > 0, true);
+    assert.equal(kept.districtThreats.length, 1);
+    assert.equal(kept.feedItems[0].kind, 'info');
+    assert.equal(kept.feedItems[0].allClear, false);
+    assert.equal(kept.lastClearAt, null);
+  });
+
+  it('replays the live 30 Dec 09:26–09:52 sequence and keeps FPV after отбой РО', () => {
+    const live = [
+      { id: '117874335107587550', createdAt: '2026-12-30T08:33:35.289Z', text: missileText },
+      { id: '117874542458184160', createdAt: '2026-12-30T09:26:19.208Z', text: 'Стоп Колеса Климово !' },
+      { id: '117874601125036380', createdAt: '2026-12-30T09:41:14.393Z', text: 'Любечане Новы Ропск ФПВ' },
+      { id: '117874620184491420', createdAt: '2026-12-30T09:46:05.217Z', text: 'ФПВ с Нового Ропска на Ст Ропск' },
+      { id: '117874642171275970', createdAt: '2026-12-30T09:51:40.709Z', text: 'Высокая активность ФПВ' },
+      { id: '117874646861570240', createdAt: '2026-12-30T09:52:52.277Z', text: 'отбой РО' }
+    ];
+
+    const afterFpv = parseUntil(live, '2026-12-30T09:51:40.709Z');
+    assert.ok(afterFpv.missileAlert);
+    assert.equal(zoneLevel(afterFpv, 'lyubechane'), 'high');
+    assert.equal(zoneLevel(afterFpv, 'novy-ropsk'), 'high');
+    assert.equal(zoneLevel(afterFpv, 'stary-ropsk'), 'medium');
+    assert.equal(afterFpv.districtThreats.length, 1);
+    assert.equal(afterFpv.feedItems[0].districtThreat, true);
+    assert.equal(afterFpv.feedItems[0].place, 'Климовский район');
+
+    const afterRo = parseUntil(live, '2026-12-30T09:52:52.277Z');
+    assert.equal(parser.threatTypeOf('отбой РО', {}, places), 'info');
+    assert.equal(afterRo.missileAlert, null);
+    assert.equal(afterRo.allClear, false);
+    assert.equal(afterRo.statusLevel, 'high');
+    assert.equal(zoneLevel(afterRo, 'lyubechane'), 'high');
+    assert.equal(zoneLevel(afterRo, 'novy-ropsk'), 'high');
+    assert.equal(zoneLevel(afterRo, 'stary-ropsk'), 'medium');
+    assert.equal(afterRo.active.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
+    assert.equal(afterRo.districtThreats.length, 1);
+    assert.equal(afterRo.districtThreats[0].text, 'Высокая активность ФПВ');
+    assert.equal(afterRo.feedItems[0].kind, 'info');
+    assert.equal(afterRo.feedItems[0].allClear, false);
+
+    const stillFresh = parser.parsePosts(live, places, { now: '2026-12-30T10:06:19.208Z' });
+    assert.equal(zoneLevel(stillFresh, 'lyubechane'), 'high');
+    assert.equal(zoneLevel(stillFresh, 'novy-ropsk'), 'high');
+    assert.equal(zoneLevel(stillFresh, 'stary-ropsk'), 'medium');
+    assert.equal(stillFresh.missileAlert, null);
+  });
+});
+
+describe('Ropsk abbreviations: Н Ропск, Ст Ропск, С Ропск', () => {
+  function idsOf(text) {
+    return parser.matchPlaces(text, places).map((p) => p.id);
+  }
+
+  function zoneLevel(state, placeId) {
+    const zone = state.active.find((z) => z.placeId === placeId);
+    return zone ? zone.level : null;
+  }
+
+  it('maps Н Ропск forms and the live typo Новы Ропск to Новый Ропск only', () => {
+    [
+      'Н Ропск',
+      'Н. Ропск',
+      'Н.Ропск',
+      'н ропск',
+      'Н Ропска',
+      'Н Ропске',
+      'Н Ропском',
+      'Н. Ропска',
+      'Н.Ропске',
+      'Н. Ропском',
+      'Новы Ропск',
+      'Новы Ропска',
+      'Новы Ропске',
+      'Новы Ропском',
+      'ФПВ в Н Ропске',
+      'ФПВ над Н.Ропском'
+    ].forEach((text) => {
+      const ids = idsOf(text);
+      assert.equal(ids.includes('novy-ropsk'), true, text);
+      assert.equal(ids.includes('ropsk'), false, text);
+      assert.equal(ids.includes('stary-ropsk'), false, text);
+    });
+  });
+
+  it('maps Ст Ропск and С Ропск forms to Старый Ропск only', () => {
+    [
+      'Ст Ропск',
+      'Ст. Ропск',
+      'Ст.Ропск',
+      'ст ропск',
+      'Ст Ропска',
+      'Ст Ропске',
+      'Ст Ропском',
+      'Ст. Ропска',
+      'Ст.Ропске',
+      'С Ропск',
+      'с ропск',
+      'С Ропске',
+      'С Ропском',
+      'ФПВ в Ст Ропске',
+      'ФПВ над С Ропском'
+    ].forEach((text) => {
+      const ids = idsOf(text);
+      assert.equal(ids.includes('stary-ropsk'), true, text);
+      assert.equal(ids.includes('ropsk'), false, text);
+      assert.equal(ids.includes('novy-ropsk'), false, text);
+    });
+  });
+
+  it('keeps plain Ропск on the current mapping and does not treat «с Ропска» as Старый Ропск', () => {
+    ['Ропск', 'ФПВ в Ропске', 'ФПВ от Ропска', 'ФПВ с Ропска', 'Ропском'].forEach((text) => {
+      const ids = idsOf(text);
+      assert.equal(ids.includes('ropsk'), true, text);
+      assert.equal(ids.includes('novy-ropsk'), false, text);
+      assert.equal(ids.includes('stary-ropsk'), false, text);
+    });
+  });
+
+  it('paints «ФПВ с Н Ропска на Ст Ропск» as Новый Ропск red and Старый Ропск yellow', () => {
+    const state = parseOne('ФПВ с Н Ропска на Ст Ропск');
+    assert.equal(state.feedItems[0].kind, 'fpv');
+    assert.equal(state.active.length, 2);
+    assert.equal(zoneLevel(state, 'novy-ropsk'), 'high');
+    assert.equal(zoneLevel(state, 'stary-ropsk'), 'medium');
+    assert.equal(state.active.some((z) => z.placeId === 'ropsk'), false);
+    assert.equal(idsOf('ФПВ с Н Ропска на Ст Ропск').includes('ropsk'), false);
+  });
+});
