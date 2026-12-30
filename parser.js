@@ -1027,6 +1027,45 @@
     return { id: id, text: text };
   }
 
+  function isDashClearText(text) {
+    const compact = String(text || '').replace(/\s+/g, '');
+    return compact.length > 0 && /^[-–—−]+$/.test(compact);
+  }
+
+  function isEditedPost(post) {
+    const created = Date.parse(post && post.createdAt) || 0;
+    const updated = Date.parse(post && post.updatedAt) || 0;
+    return !!(created && updated && updated > created);
+  }
+
+  function isFpvEpisodeItem(item) {
+    if (!item) return false;
+    return item.kind === 'fpv' || item.kind === 'uav';
+  }
+
+  function isEpisodeWalkStop(item) {
+    if (!item) return false;
+    return item.kind === 'all_clear' || item.kind === 'all_clear_local' || item.kind === 'strike'
+      || item.allClear === true || item.localClear === true || item.strikeClear === true
+      || item.dashClear === true;
+  }
+
+  function collectFpvEpisodeIds(chronoItems) {
+    const ids = [];
+    let newerAt = null;
+    const items = Array.isArray(chronoItems) ? chronoItems : [];
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i];
+      if (isEpisodeWalkStop(item)) break;
+      if (!isFpvEpisodeItem(item)) continue;
+      const at = Date.parse(item.createdAt) || 0;
+      if (newerAt != null && newerAt - at > LIVE_FPV_TTL_MS) break;
+      ids.push(String(item.id));
+      newerAt = at;
+    }
+    return ids;
+  }
+
   function isClearKind(kind) {
     return kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike';
   }
@@ -1132,7 +1171,9 @@
     list.forEach((post) => {
       const text = post && post.text != null ? String(post.text) : '';
       const textNorm = normalizeText(text);
-      let kind = threatTypeOf(textNorm, post, db);
+      const dashClear = isDashClearText(text);
+      const dashEdit = dashClear && isEditedPost(post);
+      let kind = dashClear ? 'all_clear' : threatTypeOf(textNorm, post, db);
       const eventAt = Date.parse(post && post.createdAt) || parseNow;
       if (Number.isFinite(parseNow)) {
         expireActiveZones(active, eventAt, (zone) => noteFate(zone, 'expired', 'истекло'));
@@ -1170,6 +1211,7 @@
         allClear: kind === 'all_clear',
         localClear: kind === 'all_clear_local',
         strikeClear: kind === 'strike',
+        dashClear: dashClear,
         unnamed: false,
         districtThreat: false,
         unknownPlaces: leftoverPlaceTokens(text, db),
@@ -1241,6 +1283,18 @@
         item.place = post.forward.channelTitle;
       }
 
+      if (dashClear) {
+        item.dashClear = true;
+        item.kind = 'all_clear';
+        item.threatType = 'fpv';
+        item.allClear = true;
+        item.localClear = false;
+        item.strikeClear = false;
+        item.level = 'low';
+        item.feedOnly = false;
+        item.zones = [];
+      }
+
       if (isMissileClearText(textNorm)) {
         missileAlert = null;
       } else if (isMissileAlertText(textNorm)) {
@@ -1289,6 +1343,20 @@
       else if (kind !== 'info') lastDestOnlyFlight = null;
 
       if (replyHandled) {
+        lastCorrectionTarget = null;
+      } else if (dashClear && dashEdit) {
+        for (let i = active.length - 1; i >= 0; i -= 1) {
+          if (zoneBelongsToPost(active[i], item.id)) takeZone(i, eventAt, 'снято отбоем');
+        }
+        lastCorrectionTarget = null;
+      } else if (dashClear) {
+        const episodeIds = new Set(collectFpvEpisodeIds(feedChrono));
+        for (let i = active.length - 1; i >= 0; i -= 1) {
+          const z = active[i];
+          if (z.kind !== 'fpv' && z.kind !== 'uav') continue;
+          if (episodeIds.has(zonePostId(z))) takeZone(i, eventAt, 'снято отбоем');
+        }
+        lastClearAt = createdAt;
         lastCorrectionTarget = null;
       } else if (kind === 'all_clear') {
         clearAll(eventAt);
@@ -1488,7 +1556,7 @@
         });
       }
 
-      postKinds[item.id] = kind === 'correction' ? 'fpv' : kind;
+      postKinds[item.id] = dashClear ? 'all_clear' : (kind === 'correction' ? 'fpv' : kind);
       postTexts[item.id] = textNorm;
       feedChrono.push(item);
     });
@@ -1574,6 +1642,9 @@
     LIVE_FPV_TTL_MS,
     AMBUSH_TTL_MS,
     MISSILE_TTL_MS,
-    threatTypeOf: function (text, post, db) { return threatTypeOf(normalizeText(text), post || {}, db); }
+    threatTypeOf: function (text, post, db) {
+      if (isDashClearText(text)) return 'all_clear';
+      return threatTypeOf(normalizeText(text), post || {}, db);
+    }
   };
 });

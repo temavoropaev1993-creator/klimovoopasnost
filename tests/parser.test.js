@@ -1746,3 +1746,138 @@ describe('Ropsk abbreviations: Н Ропск, Ст Ропск, С Ропск', (
     assert.equal(idsOf('ФПВ с Н Ропска на Ст Ропск').includes('ropsk'), false);
   });
 });
+
+describe('dash clears the latest FPV episode', () => {
+  const LIVE_DASH_SEQUENCE = [
+    { id: 'd-clear', createdAt: '2026-12-30T09:57:03.105Z', updatedAt: '2026-12-30T09:57:03.105Z', text: 'Подавлен, чисто' },
+    { id: 'd-dir', createdAt: '2026-12-30T10:00:01.689Z', updatedAt: '2026-12-30T10:00:01.689Z', text: 'ФПВ в напр Н Ропска со стор Любечан' },
+    { id: 'd-sol', createdAt: '2026-12-30T10:04:30.858Z', updatedAt: '2026-12-30T10:04:30.858Z', text: 'Соловьевка стоп колеса' },
+    { id: 'd-road', createdAt: '2026-12-30T10:09:52.243Z', updatedAt: '2026-12-30T10:09:52.243Z', text: 'Климово Новый Ропск стоп колеса' },
+    { id: 'd-dash', createdAt: '2026-12-30T10:17:01.694Z', updatedAt: '2026-12-30T10:17:01.694Z', text: '-' }
+  ];
+
+  function chipOf(state, id) {
+    const item = state.feedItems.find((entry) => entry.id === id);
+    return item ? item.ttlChip : null;
+  }
+
+  it('treats a lone dash of any common form as an all-clear', () => {
+    ['-', '—', '–', '--', ' - ', '— ', '−', '– –'].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, {}, places), 'all_clear', text);
+    });
+    assert.equal(parser.threatTypeOf('Климово-Сачковичи', {}, places) === 'all_clear', false);
+  });
+
+  it('replays the live 30 Dec 09:57–10:17 sequence and clears that FPV episode', () => {
+    const before = parser.parsePosts(LIVE_DASH_SEQUENCE.slice(0, 4), places, { now: '2026-12-30T10:09:52.243Z' });
+    assert.equal(before.allClear, false);
+    assert.equal(before.active.some((z) => z.postId === 'd-dir' || String(z.id).indexOf('d-dir') === 0), true);
+    assert.equal(before.active.some((z) => z.postId === 'd-sol' || z.id === 'd-sol'), true);
+    assert.equal(before.active.some((z) => z.postId === 'd-road' || String(z.id).indexOf('d-road') === 0), true);
+
+    const after = parser.parsePosts(LIVE_DASH_SEQUENCE, places, { now: '2026-12-30T10:17:01.694Z' });
+    const dash = after.feedItems.find((item) => item.id === 'd-dash');
+    assert.equal(after.allClear, true);
+    assert.equal(after.active.length, 0);
+    assert.equal(after.lastClearAt, '2026-12-30T10:17:01.694Z');
+    assert.equal(dash.kind, 'all_clear');
+    assert.equal(dash.allClear, true);
+    assert.equal(dash.dashClear, true);
+    assert.equal(dash.threatType, 'fpv');
+    assert.equal(dash.text, '-');
+    assert.equal(chipOf(after, 'd-dir'), 'снято отбоем');
+    assert.equal(chipOf(after, 'd-sol'), 'снято отбоем');
+    assert.equal(chipOf(after, 'd-road'), 'снято отбоем');
+
+    const summary = parser.summarizeToday(after.feedItems, '2026-12-30T10:18:00.000Z');
+    assert.equal(summary.count, 3);
+    assert.equal(summary.lastClearAt, '2026-12-30T10:17:01.694Z');
+    assert.match(summary.text, /отбой 13:17/);
+  });
+
+  it('does nothing when a dash has no preceding FPV episode', () => {
+    const state = parser.parsePosts([
+      { id: 'n-clear', text: 'Чисто', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:00:00.000Z' },
+      { id: 'n-info', text: 'Сводка по району', createdAt: '2026-12-30T10:05:00.000Z', updatedAt: '2026-12-30T10:05:00.000Z' },
+      { id: 'n-dash', text: '—', createdAt: '2026-12-30T10:10:00.000Z', updatedAt: '2026-12-30T10:10:00.000Z' }
+    ], places, { now: '2026-12-30T10:10:00.000Z' });
+    assert.equal(state.allClear, true);
+    assert.equal(state.active.length, 0);
+    assert.equal(state.feedItems[0].dashClear, true);
+    assert.equal(state.feedItems[0].allClear, true);
+  });
+
+  it('does not clear a ждун zone or the missile banner', () => {
+    const missileText = 'РАКЕТНАЯ ОПАСНОСТЬ! На территории БРЯНСКОЙ ОБЛАСТИ 30.12.2026! Запущена система оповещения.';
+    const state = parser.parsePosts([
+      { id: 'z-zhdun', text: 'Возможно села ЖДУНОМ в Чернооково!!!!', createdAt: '2026-12-30T09:50:00.000Z', updatedAt: '2026-12-30T09:50:00.000Z' },
+      { id: 'z-fpv', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:00:00.000Z' },
+      { id: 'z-missile', text: missileText, createdAt: '2026-12-30T10:01:00.000Z', updatedAt: '2026-12-30T10:01:00.000Z' },
+      { id: 'z-dash', text: '-', createdAt: '2026-12-30T10:05:00.000Z', updatedAt: '2026-12-30T10:05:00.000Z' }
+    ], places, { now: '2026-12-30T10:05:00.000Z' });
+    assert.equal(state.allClear, false);
+    assert.equal(state.active.some((z) => z.kind === 'ambush'), true);
+    assert.equal(state.active.some((z) => z.kind === 'fpv'), false);
+    assert.ok(state.missileAlert);
+    assert.equal(state.missileAlert.active, true);
+    assert.equal(chipOf(state, 'z-fpv'), 'снято отбоем');
+    assert.equal(state.feedItems.find((item) => item.id === 'z-zhdun').cardState, 'active');
+  });
+
+  it('splits episodes when consecutive FPV messages are more than 40 minutes apart', () => {
+    const state = parser.parsePosts([
+      { id: 'g-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:00:00.000Z' },
+      { id: 'g-new', text: 'ФПВ в Чернооково', createdAt: '2026-12-30T10:41:00.000Z', updatedAt: '2026-12-30T10:41:00.000Z' },
+      { id: 'g-dash', text: '-', createdAt: '2026-12-30T10:45:00.000Z', updatedAt: '2026-12-30T10:45:00.000Z' }
+    ], places);
+    assert.equal(state.active.some((z) => z.placeId === 'sachkovichi'), true);
+    assert.equal(state.active.some((z) => z.placeId === 'chernookovo'), false);
+    assert.equal(chipOf(state, 'g-new'), 'снято отбоем');
+    assert.equal(state.feedItems.find((item) => item.id === 'g-old').cardState, 'active');
+  });
+
+  it('ignores info posts while walking the episode and stops at a local all-clear', () => {
+    const state = parser.parsePosts([
+      { id: 'w-old', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:00:00.000Z' },
+      { id: 'w-local', text: 'Сачковичи чисто', createdAt: '2026-12-30T10:02:00.000Z', updatedAt: '2026-12-30T10:02:00.000Z' },
+      { id: 'w-fpv', text: 'ФПВ в Чернооково', createdAt: '2026-12-30T10:04:00.000Z', updatedAt: '2026-12-30T10:04:00.000Z' },
+      { id: 'w-info', text: 'Доводим информацию до граждан', createdAt: '2026-12-30T10:05:00.000Z', updatedAt: '2026-12-30T10:05:00.000Z' },
+      { id: 'w-stop', text: 'Климово стоп колеса', createdAt: '2026-12-30T10:06:00.000Z', updatedAt: '2026-12-30T10:06:00.000Z' },
+      { id: 'w-dash', text: '--', createdAt: '2026-12-30T10:08:00.000Z', updatedAt: '2026-12-30T10:08:00.000Z' }
+    ], places, { now: '2026-12-30T10:08:00.000Z' });
+    assert.equal(state.active.some((z) => z.placeId === 'chernookovo'), false);
+    assert.equal(state.active.some((z) => z.placeId === 'klimovo'), false);
+    assert.equal(chipOf(state, 'w-fpv'), 'снято отбоем');
+    assert.equal(chipOf(state, 'w-stop'), 'снято отбоем');
+  });
+
+  it('removes only the edited post zones when a threat is later rewritten to a dash', () => {
+    const state = parser.parsePosts([
+      { id: 'e-keep', text: 'ФПВ в Чернооково', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:00:00.000Z' },
+      { id: 'e-edit', text: '-', createdAt: '2026-12-30T10:04:00.000Z', updatedAt: '2026-12-30T10:12:00.000Z' },
+      { id: 'e-later', text: 'Соловьевка стоп колеса', createdAt: '2026-12-30T10:06:00.000Z', updatedAt: '2026-12-30T10:06:00.000Z' }
+    ], places, { now: '2026-12-30T10:12:00.000Z' });
+    const edited = state.feedItems.find((item) => item.id === 'e-edit');
+    assert.equal(edited.dashClear, true);
+    assert.equal(edited.allClear, true);
+    assert.equal(state.active.some((z) => z.postId === 'e-edit' || z.id === 'e-edit'), false);
+    assert.equal(state.active.some((z) => z.placeId === 'chernookovo'), true);
+    assert.equal(state.active.some((z) => z.placeId === 'solovyevka' || /солов/i.test(z.place)), true);
+  });
+
+  it('keeps updatedAt on proxy posts and rewrites edited history in place', () => {
+    const extracted = proxy.extractChannelPayload(fixtureHtml);
+    assert.equal(extracted.posts.every((post) => typeof post.updatedAt === 'string' && post.updatedAt), true);
+    const stored = [
+      { id: 'edit-dash', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:00:00.000Z' }
+    ];
+    const live = [
+      { id: 'edit-dash', text: '-', createdAt: '2026-12-30T10:00:00.000Z', updatedAt: '2026-12-30T10:12:00.000Z' }
+    ];
+    const merged = proxy.mergeHistoryPosts(stored, live, Date.parse('2026-12-30T10:13:00.000Z'));
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].text, '-');
+    assert.equal(merged[0].updatedAt, '2026-12-30T10:12:00.000Z');
+    assert.equal(proxy.historyChanged(stored, merged), true);
+  });
+});

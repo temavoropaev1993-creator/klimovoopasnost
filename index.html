@@ -394,7 +394,13 @@
     .type-badge {
       font-size: 0.625rem; font-weight: 800; padding: 3px 7px; border-radius: 6px;
       background: var(--type-bg); color: var(--type-fg); border: 1px solid var(--type-line);
+      display: inline-flex; align-items: center; gap: 4px;
     }
+    .fpv-quad {
+      width: 1.15em; height: 1.15em; display: inline-block; vertical-align: -0.2em;
+      flex: none; color: currentColor;
+    }
+    .legend .fpv-quad { width: 16px; height: 16px; vertical-align: -3px; margin-right: 2px; }
     .type-badge.fpv { background: rgba(255,77,79,.16); color: var(--badge-fpv); border-color: rgba(255,77,79,.35); }
     .type-badge.uav { background: rgba(77,163,255,.16); color: var(--badge-uav); border-color: rgba(77,163,255,.35); }
     .type-badge.ambush { background: rgba(255,213,74,.2); color: var(--badge-ambush); border-color: rgba(255,213,74,.55); }
@@ -607,7 +613,7 @@
       <div class="legend-panel" id="legendPanel">
         <button class="legend-toggle" id="legendToggle" type="button" aria-expanded="false" aria-controls="legend">ⓘ Легенда</button>
         <div class="legend" id="legend" hidden>
-          <span><i style="background:var(--high)"></i>Высокая: ФПВ/БПЛА</span>
+          <span><i style="background:var(--high)"></i><svg class="fpv-quad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7.5 H8.5 M15.5 7.5 H22.5" stroke-width="1.6"/><path d="M5 7.8 V11 M19 7.8 V11" stroke-width="2.2"/><path d="M5 11.5 H19" stroke-width="2"/><rect x="8" y="10.2" width="8" height="4.6" rx="1.6" fill="currentColor" stroke="none"/><circle cx="16.6" cy="15.2" r="1.5" fill="currentColor" stroke="none"/><path d="M9.5 14.8 L8 18 M14.5 14.8 L16 18" stroke-width="1.6"/></svg>Высокая: ФПВ/БПЛА</span>
           <span><i style="background:#f0c400"></i>Средняя: стоп / возможно</span>
           <span><i style="background:var(--low)"></i>Отбой</span>
           <span>⛔ Ждун, пунктир</span>
@@ -765,8 +771,9 @@
       medium: { stroke: '#e0b000', fill: 'rgba(255,213,74,0.48)' },
       low:    { stroke: '#43c463', fill: 'rgba(67,196,99,0.25)' }
     };
+    const FPV_QUAD_ICON = '<svg class="fpv-quad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7.5 H8.5 M15.5 7.5 H22.5" stroke-width="1.6"/><path d="M5 7.8 V11 M19 7.8 V11" stroke-width="2.2"/><path d="M5 11.5 H19" stroke-width="2"/><rect x="8" y="10.2" width="8" height="4.6" rx="1.6" fill="currentColor" stroke="none"/><circle cx="16.6" cy="15.2" r="1.5" fill="currentColor" stroke="none"/><path d="M9.5 14.8 L8 18 M14.5 14.8 L16 18" stroke-width="1.6"/></svg>';
     const THREAT_TYPES = {
-      fpv:    { id: 'fpv', label: 'FPV-дрон', icon: '🛸', moving: true },
+      fpv:    { id: 'fpv', label: 'FPV-дрон', icon: FPV_QUAD_ICON, moving: true },
       uav:    { id: 'uav', label: 'БПЛА', icon: '✈️', moving: true },
       ambush: { id: 'ambush', label: 'Ждун', icon: '⛔', moving: false },
       clear:  { id: 'clear', label: 'Отбой', icon: '🟢', moving: false },
@@ -824,13 +831,14 @@
     }
     function threatInfo(a) {
       if (a.threatType === 'info' || a.kind === 'info') return THREAT_TYPES.info;
+      if (a.dashClear) return THREAT_TYPES.fpv;
       if (a.strikeClear || a.kind === 'strike') return { id: 'clear', label: 'Сработал', icon: '🟢', moving: false };
       if (a.localClear || a.kind === 'all_clear_local') return { id: 'clear', label: 'Отбой (местный)', icon: '🟢', moving: false };
       if (a.allClear || a.level === 'low') return THREAT_TYPES.clear;
       if (isAmbushAlert(a)) return THREAT_TYPES.ambush;
       const base = THREAT_TYPES[a.threatType] || THREAT_TYPES.fpv;
       if ((a.threatType === 'fpv' || a.kind === 'fpv' || base.id === 'fpv') && /дартс/i.test(a.text || '')) {
-        return { id: 'fpv', label: 'FPV-дрон (дартс)', icon: base.icon, moving: true };
+        return { id: 'fpv', label: 'FPV-дрон (дартс)', icon: THREAT_TYPES.uav.icon, moving: true };
       }
       return base;
     }
@@ -1932,13 +1940,13 @@
       const type = threatInfo(a);
       const div = document.createElement('div');
       const unknown = !!(a.unnamed || a.districtThreat);
-      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}`;
+      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear ? ' dash-clear' : ''}`;
       div.tabIndex = 0;
       div.setAttribute('role', 'button');
       if (a.id) div.dataset.feedId = String(a.id);
       div.innerHTML = `
         <div class="alert-top">
-          <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
+          <span class="badge ${a.level}">${a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
           ${unknown ? '<span class="ttl-chip">место не определено</span>' : ''}
@@ -1994,7 +2002,7 @@
       feedLog.unshift({
         level: a.level, threatType: a.threatType, kind: a.kind, place: a.place, text: a.text,
         time: a.time, source: a.source, url: a.url, allClear: !!a.allClear,
-        localClear: !!a.localClear, strikeClear: !!a.strikeClear,
+        localClear: !!a.localClear, strikeClear: !!a.strikeClear, dashClear: !!a.dashClear,
         urgent: !!a.urgent, lat: a.lat, lon: a.lon, id: a.id
       });
       feedLog = feedLog.slice(0, cap);
@@ -2316,6 +2324,7 @@
         allClear: !!item.allClear,
         localClear: !!item.localClear,
         strikeClear: !!item.strikeClear,
+        dashClear: !!item.dashClear,
         lat: item.lat,
         lon: item.lon,
         unnamed: !!item.unnamed,
@@ -2393,10 +2402,25 @@
       items.forEach(item => {
         const card = knownCards.get(feedItemId(item));
         if (!card) return;
+        const textEl = card.querySelector('.text');
+        const stale = (textEl && textEl.textContent !== String(item.text || ''))
+          || (!!item.dashClear !== card.classList.contains('dash-clear'));
+        if (stale) {
+          card.remove();
+          knownCards.delete(feedItemId(item));
+          liveKnownIds.delete(feedItemId(item));
+          return;
+        }
         const ttl = liveTtlState(item);
-        const ttlEl = card.querySelector('.ttl-chip:not(.gone)') || card.querySelector('.ttl-chip');
+        let ttlEl = card.querySelector('.ttl-chip:not(.gone)') || card.querySelector('.ttl-chip');
         if (item.cardState === 'cleared' || item.cardState === 'expired' || ttl.ttlGone) card.classList.add('expired');
         else card.classList.remove('expired');
+        if (!ttlEl && ttl.ttlLabel) {
+          ttlEl = document.createElement('span');
+          ttlEl.className = 'ttl-chip' + (ttl.ttlGone ? ' gone' : '');
+          const top = card.querySelector('.alert-top');
+          if (top) top.appendChild(ttlEl);
+        }
         if (ttlEl && ttl.ttlLabel) {
           ttlEl.textContent = ttl.ttlGone || String(ttl.ttlLabel).startsWith('сидит') ? ttl.ttlLabel : ('⏳ ' + ttl.ttlLabel);
           ttlEl.classList.toggle('gone', !!ttl.ttlGone);
@@ -2427,7 +2451,7 @@
       feedLog = items.map(item => ({
         level: item.level, threatType: item.threatType, kind: item.kind, place: item.place, text: item.text,
         time: item.time, source: item.source, url: item.url, allClear: !!item.allClear,
-        localClear: !!item.localClear, strikeClear: !!item.strikeClear,
+        localClear: !!item.localClear, strikeClear: !!item.strikeClear, dashClear: !!item.dashClear,
         urgent: !!item.urgent, lat: item.lat, lon: item.lon, id: item.id
       }));
       total = items.length;
