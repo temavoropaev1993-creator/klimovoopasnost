@@ -580,9 +580,13 @@ describe('new places, abbreviations and display rules', () => {
 
     const unnamed = parseOne('Дартс на подходе');
     assert.equal(unnamed.feedItems[0].kind, 'fpv');
-    assert.equal(unnamed.feedItems[0].feedOnly, true);
+    assert.equal(unnamed.feedItems[0].feedOnly, false);
     assert.equal(unnamed.feedItems[0].darts, true);
-    assert.equal(unnamed.active.length, 0);
+    assert.equal(unnamed.feedItems[0].districtThreat, true);
+    assert.equal(unnamed.allClear, false);
+    assert.equal(unnamed.active.length, 1);
+    assert.equal(unnamed.active[0].unnamed, true);
+    assert.equal(unnamed.activeZones.length, 0);
     assert.equal(unnamed.feedItems[0].placeId, null);
     assert.notEqual(unnamed.feedItems[0].placeId, 'klimovo');
 
@@ -1068,5 +1072,230 @@ describe('history merge, daily summary and replay', () => {
 
     assert.equal(proxy.isTimerEvent({ messages: [{ event_metadata: { event_type: 'yandex.cloud.events.serverless.triggers.TimerMessage' } }] }), true);
     assert.equal(proxy.isTimerEvent({ httpMethod: 'GET', headers: {} }), false);
+  });
+});
+
+describe('all Klimovo district settlements', () => {
+  it('draws a red FPV circle at Крапивна for «Фпв на Крапивне»', () => {
+    const krapivna = places.places.find((p) => p.id === 'krapivna');
+    assert.ok(krapivna);
+    assert.equal(krapivna.lat, 52.2562791);
+    assert.equal(krapivna.lon, 32.1433569);
+    assert.equal(krapivna.radiusM, 1000);
+
+    const matched = parser.matchPlaces('Фпв на Крапивне', places);
+    assert.ok(matched.some((p) => p.id === 'krapivna'));
+
+    const state = parseOne('Фпв на Крапивне');
+    assert.equal(state.feedItems[0].kind, 'fpv');
+    assert.equal(state.feedItems[0].feedOnly, false);
+    assert.equal(state.active.length, 1);
+    assert.equal(state.active[0].kind, 'fpv');
+    assert.equal(state.active[0].placeId, 'krapivna');
+    assert.equal(state.active[0].place, 'Крапивна');
+    assert.equal(state.active[0].level, 'high');
+    assert.equal(state.active[0].highlight, 'threat_circle');
+    assert.equal(state.active[0].lat, 52.2562791);
+    assert.equal(state.active[0].lon, 32.1433569);
+    assert.equal(state.active[0].radius, 1000);
+  });
+
+  it('matches other newly added villages in different grammatical cases', () => {
+    const cases = [
+      ['ФПВ в Чёлхове', 'chelkhov'],
+      ['Дартс над Челховом', 'chelkhov'],
+      ['ФПВ в Гетманской Буде', 'getmanskaya-buda'],
+      ['БПЛА у Старых Юрковичей', 'starye-yurkovichi'],
+      ['ФПВ в Ивановке', 'ivanovka'],
+      ['ФПВ над Хохловкой', 'khokhlovka'],
+      ['ждун в Чернозёмном Городке', 'chernozemnyy-gorodok']
+    ];
+    cases.forEach(([text, id]) => {
+      assert.ok(parser.matchPlaces(text, places).some((p) => p.id === id), text);
+      const state = parseOne(text);
+      assert.equal(state.active.some((z) => z.placeId === id) || state.feedItems[0].placeId === id, true, text);
+    });
+
+    const chelkhov = parseOne('ФПВ в Чёлхове');
+    assert.equal(chelkhov.active[0].placeId, 'chelkhov');
+    assert.equal(chelkhov.active[0].level, 'high');
+    assert.equal(chelkhov.active[0].highlight, 'threat_circle');
+
+    const buda = parseOne('ФПВ в Гетманской Буде');
+    assert.equal(buda.active[0].placeId, 'getmanskaya-buda');
+    assert.equal(buda.active[0].level, 'high');
+  });
+
+  it('keeps short and common-word settlement names from matching ordinary words', () => {
+    assert.equal(parser.matchPlaces('ФПВ на Октябрьской', places).some((p) => p.id === 'oktyabr'), false);
+    assert.equal(parseOne('ФПВ на Октябрьской').feedItems[0].placeId, 'oktyabrskaya-klimovo');
+    assert.equal(parser.matchPlaces('переходный режим', places).some((p) => p.id === 'perekhod'), false);
+    assert.equal(parser.matchPlaces('работа идет свободно', places).some((p) => p.id === 'svoboda'), false);
+    assert.equal(parser.matchPlaces('красный сигнал', places).some((p) => p.id === 'krasnoe'), false);
+    assert.ok(parser.matchPlaces('ФПВ в Октябре', places).some((p) => p.id === 'oktyabr'));
+    assert.ok(parser.matchPlaces('ФПВ у Перехода', places).some((p) => p.id === 'perekhod'));
+    assert.equal(parser.matchPlaces('Погарский – 145.100', places).some((p) => p.id === 'pogary'), false);
+    assert.ok(parser.matchPlaces('ФПВ в Погарах', places).some((p) => p.id === 'pogary'));
+    assert.equal(parser.matchPlaces('в мае будет учеба', places).some((p) => p.id === 'may'), false);
+    assert.equal(parser.matchPlaces('1 мая', places).some((p) => p.id === 'may'), false);
+  });
+
+  it('does not treat Ново-Кирилловка as Кирилловка and keeps both Юрковичи distinct', () => {
+    const novo = parser.matchPlaces('ФПВ в Ново-Кирилловке', places).map((p) => p.id);
+    assert.ok(novo.includes('novo-kirillovka'));
+    assert.equal(novo.includes('kirillovka'), false);
+
+    const oldVillage = parser.matchPlaces('ФПВ в Кирилловке', places).map((p) => p.id);
+    assert.ok(oldVillage.includes('kirillovka'));
+    assert.equal(oldVillage.includes('novo-kirillovka'), false);
+
+    const starye = parser.matchPlaces('ФПВ в Старых Юрковичах', places).map((p) => p.id);
+    assert.ok(starye.includes('starye-yurkovichi'));
+    assert.equal(starye.includes('novye-yurkovichi'), false);
+  });
+});
+
+describe('audit fixes: unknown place, local чисто, incoming FPV, missile', () => {
+  it('treats an unknown-place FPV as a district threat without a map circle or all-clear', () => {
+    assert.equal(parser.matchPlaces('Фпв на Запупыркино', places).length, 0);
+    const state = parseOne('Фпв на Запупыркино', { createdAt: '2026-12-30T08:00:00.000Z' });
+    assert.equal(state.feedItems[0].kind, 'fpv');
+    assert.equal(state.feedItems[0].districtThreat, true);
+    assert.equal(state.feedItems[0].unnamed, true);
+    assert.equal(state.feedItems[0].place, 'Климовский район');
+    assert.equal(state.feedItems[0].lat, null);
+    assert.equal(state.feedItems[0].lon, null);
+    assert.equal(state.allClear, false);
+    assert.equal(state.statusLevel, 'high');
+    assert.equal(state.active.length, 1);
+    assert.equal(state.active[0].unnamed, true);
+    assert.equal(state.activeZones.length, 0);
+    assert.equal(state.activeRoads.length, 0);
+    assert.equal(state.districtThreats.length, 1);
+
+    const stillFresh = parser.parsePosts([
+      { id: 'u1', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T08:00:00.000Z' }
+    ], places, { now: '2026-12-30T08:39:00.000Z' });
+    assert.equal(stillFresh.allClear, false);
+    assert.equal(stillFresh.districtThreats.length, 1);
+
+    const expired = parser.parsePosts([
+      { id: 'u1', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T08:00:00.000Z' }
+    ], places, { now: '2026-12-30T08:40:00.000Z' });
+    assert.equal(expired.allClear, true);
+    assert.equal(expired.districtThreats.length, 0);
+
+    const cleared = parser.parsePosts([
+      { id: 'u1', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T08:00:00.000Z' },
+      { id: 'u2', text: 'Отбой!', createdAt: '2026-12-30T08:10:00.000Z' }
+    ], places, { now: '2026-12-30T08:11:00.000Z' });
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.active.length, 0);
+  });
+
+  it('does not let unknown-place чисто clear the whole district', () => {
+    assert.equal(parser.threatTypeOf('Крапивна чисто', {}, places), 'all_clear_local');
+    assert.equal(parser.threatTypeOf('Запупыркино чисто', {}, places), 'all_clear_local');
+    assert.equal(parser.threatTypeOf('Запупыркино спокойно', {}, places), 'all_clear_local');
+    assert.equal(parser.threatTypeOf('чисто', {}, places), 'all_clear');
+
+    const named = parser.parsePosts([
+      { id: 'k1', text: 'ФПВ в Крапивне', createdAt: '2026-12-30T08:00:00.000Z' },
+      { id: 'k2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T08:01:00.000Z' },
+      { id: 'k3', text: 'Крапивна чисто', createdAt: '2026-12-30T08:02:00.000Z' }
+    ], places, { now: '2026-12-30T08:03:00.000Z' });
+    assert.equal(named.feedItems[0].kind, 'all_clear_local');
+    assert.equal(named.active.some((z) => z.placeId === 'krapivna'), false);
+    assert.equal(named.active.some((z) => z.placeId === 'sachkovichi'), true);
+    assert.equal(named.allClear, false);
+
+    const unknownClear = parser.parsePosts([
+      { id: 'z1', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T08:00:00.000Z' },
+      { id: 'z2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T08:01:00.000Z' },
+      { id: 'z3', text: 'Запупыркино чисто', createdAt: '2026-12-30T08:02:00.000Z' }
+    ], places, { now: '2026-12-30T08:03:00.000Z' });
+    assert.equal(unknownClear.feedItems[0].kind, 'all_clear_local');
+    assert.equal(unknownClear.districtThreats.length, 0);
+    assert.equal(unknownClear.active.some((z) => z.placeId === 'sachkovichi'), true);
+    assert.equal(unknownClear.allClear, false);
+
+    const bare = parser.parsePosts([
+      { id: 'z4', text: 'Фпв на Запупыркино', createdAt: '2026-12-30T08:00:00.000Z' },
+      { id: 'z5', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T08:01:00.000Z' },
+      { id: 'z6', text: 'чисто', createdAt: '2026-12-30T08:02:00.000Z' }
+    ], places, { now: '2026-12-30T08:03:00.000Z' });
+    assert.equal(bare.allClear, true);
+    assert.equal(bare.active.length, 0);
+  });
+
+  it('treats incoming movement without the FPV word as a red FPV threat', () => {
+    [
+      'на климово идет',
+      'На Климово идёт',
+      'идёт на Климово',
+      'летит на Сачковичи',
+      'в сторону Чернооково'
+    ].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, {}, places), 'fpv', text);
+    });
+
+    const klimovo = parseOne('на климово идет');
+    assert.equal(klimovo.feedItems[0].kind, 'fpv');
+    assert.equal(klimovo.active.length, 1);
+    assert.equal(klimovo.active[0].placeId, 'klimovo');
+    assert.equal(klimovo.active[0].level, 'high');
+    assert.equal(klimovo.active[0].highlight, 'threat_circle');
+    assert.equal(klimovo.allClear, false);
+
+    const yo = parseOne('На Климово идёт');
+    assert.equal(yo.active[0].placeId, 'klimovo');
+    assert.equal(yo.active[0].level, 'high');
+
+    const flies = parseOne('летит на Сачковичи');
+    assert.equal(flies.active[0].placeId, 'sachkovichi');
+    assert.equal(flies.active[0].level, 'high');
+
+    const toward = parseOne('в сторону Чернооково');
+    assert.equal(toward.active.some((z) => z.placeId === 'chernookovo'), true);
+    assert.equal(toward.active[0].level, 'high');
+  });
+
+  it('keeps a regional missile alert separate from FPV zones and header all-clear', () => {
+    const started = '2026-12-30T08:33:35.289Z';
+    const alertText = 'РАКЕТНАЯ ОПАСНОСТЬ! На территории БРЯНСКОЙ ОБЛАСТИ 30.12.2026! Запущена система оповещения.';
+    const clearText = 'ОТБОЙ ракетной опасности! На территории БРЯНСКОЙ ОБЛАСТИ 30.12.2026';
+
+    const alone = parser.parsePosts([
+      { id: 'm1', text: alertText, createdAt: started }
+    ], places, { now: '2026-12-30T08:40:00.000Z' });
+    assert.equal(alone.feedItems[0].kind, 'info');
+    assert.equal(alone.active.length, 0);
+    assert.equal(alone.activeZones.length, 0);
+    assert.equal(alone.allClear, true);
+    assert.equal(alone.statusLevel, 'low');
+    assert.ok(alone.missileAlert);
+    assert.equal(alone.missileAlert.active, true);
+    assert.equal(alone.missileAlert.createdAt, started);
+
+    const withFpv = parser.parsePosts([
+      { id: 'm2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-30T08:20:00.000Z' },
+      { id: 'm3', text: alertText, createdAt: started }
+    ], places, { now: '2026-12-30T08:40:00.000Z' });
+    assert.equal(withFpv.allClear, false);
+    assert.equal(withFpv.active.some((z) => z.placeId === 'sachkovichi'), true);
+    assert.ok(withFpv.missileAlert);
+
+    const afterOtboy = parser.parsePosts([
+      { id: 'm3', text: alertText, createdAt: started },
+      { id: 'm4', text: clearText, createdAt: '2026-12-30T08:50:00.000Z' }
+    ], places, { now: '2026-12-30T08:51:00.000Z' });
+    assert.equal(afterOtboy.missileAlert, null);
+    assert.equal(afterOtboy.allClear, true);
+
+    const expired = parser.parsePosts([
+      { id: 'm5', text: alertText, createdAt: started }
+    ], places, { now: '2026-12-30T10:33:35.289Z' });
+    assert.equal(expired.missileAlert, null);
+    assert.equal(parser.MISSILE_TTL_MS, 2 * 60 * 60 * 1000);
   });
 });

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0f1115">
   <title>Опасность в Климово — Яндекс.Карты</title>
   <meta name="description" content="Карта оповещений Климово и района: активные зоны угроз (FPV, БПЛА, «Ждуны» на дорогах), «Мои точки» и лента сообщений ЕДДС.">
@@ -184,6 +184,21 @@
     }
     .status.medium { background: rgba(255,167,38,.12); color: var(--medium); border-color: rgba(255,167,38,.35); }
     .status.safe { background: rgba(67,196,99,.12); color: var(--low); border-color: rgba(67,196,99,.35); }
+    .status.loading { background: var(--card2); color: var(--muted); border-color: var(--line); }
+    .status.loading .dot::after { animation: none; }
+    .missile-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: 11px;
+      background: rgba(255,77,79,.16); color: #ffd0d0; border: 1px solid rgba(255,120,80,.55);
+      font-size: 12px; font-weight: 800; line-height: 1.25;
+    }
+    html[data-theme="light"] .missile-banner { color: #8f1414; background: #ffe4dc; border-color: #e07050; }
+    .missile-banner.show { display: flex; }
+    .missile-banner .missile-time { font-weight: 700; font-size: 11px; white-space: nowrap; opacity: .92; }
+    @media (max-width: 360px) {
+      .missile-banner { padding: 6px 8px; font-size: 11px; gap: 6px; }
+      .missile-banner .missile-time { font-size: 10px; }
+    }
     .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; position: relative; flex-shrink: 0; }
     .dot::after {
       content: ""; position: absolute; inset: -5px; border-radius: 50%;
@@ -277,10 +292,10 @@
     .map-placeholder.show { display: flex; }
     .map-placeholder p { font-size: 13px; color: var(--muted); max-width: 320px; line-height: 1.4; }
     .legend {
-      position: absolute; left: 8px; bottom: 22px; z-index: 10;
+      position: absolute; left: 52px; bottom: 36px; z-index: 10;
       display: flex; flex-wrap: wrap; gap: 8px; padding: 5px 9px; border-radius: 9px;
       background: var(--legend-bg); font-size: 11px; color: var(--text);
-      backdrop-filter: blur(4px); max-width: calc(100% - 16px);
+      backdrop-filter: blur(4px); max-width: calc(100% - 60px);
     }
     .legend span { display: flex; align-items: center; gap: 4px; }
     .legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
@@ -344,6 +359,9 @@
     }
     .alert:hover { background: var(--hover); }
     .alert:active { transform: scale(.99); }
+    .alert:focus { outline: none; }
+    .alert:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    .alert.unknown-place { box-shadow: inset 0 0 0 1px rgba(255,167,38,.55); }
     .alert.medium { border-left-color: var(--medium); }
     .alert.low { border-left-color: var(--low); }
     .alert.expired { opacity: .55; }
@@ -492,7 +510,11 @@
       .feed { min-height: 38%; }
       .feed-head { padding: 8px 12px; }
       .day-summary { padding: 6px 12px 0; }
-      .legend { font-size: 10px; padding: 3px 7px; gap: 6px; }
+      .legend {
+        font-size: 10px; padding: 3px 7px; gap: 5px;
+        left: 50px; right: auto; top: auto; bottom: 34px;
+        max-width: calc(100% - 56px);
+      }
       #alerts { padding: 8px; }
     }
 
@@ -544,7 +566,11 @@
   </header>
 
   <div class="bars">
-    <div class="status" id="status"><span class="dot"></span><span id="statusText">Уровень: ВЫСОКИЙ</span></div>
+    <div class="status loading" id="status"><span class="dot"></span><span id="statusText">Загрузка…</span></div>
+    <div class="missile-banner" id="missileBanner" role="status" aria-live="polite">
+      <span>Ракетная опасность по области</span>
+      <span class="missile-time" id="missileTime"></span>
+    </div>
     <div class="fresh-row">
       <div class="freshness" id="freshness" role="status">Демо-лента · ожидание сообщений</div>
       <button class="btn theme-btn" id="themeBtn" type="button" title="Тема: авто" aria-label="Тема: авто">◐ <span class="lbl" id="themeBtnLbl">Авто</span></button>
@@ -584,7 +610,7 @@
       </div>
       <div class="day-summary" id="daySummary" role="status"></div>
       <div id="alerts"><div class="empty">Сообщений пока нет</div></div>
-      <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. Первоисточник: <a href="https://max.ru/channel_eddsklim" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>. <a id="openTermsLink">Условия использования</a></div>
+      <div class="disclaimer">Справочная карта, не официальный канал МЧС/ЕДДС. Ориентируйтесь на сирены и официальные оповещения. Первоисточник: <a href="https://max.ru/channel_eddsklim" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>. <a id="openTermsLink" href="#usloviya">Условия использования</a></div>
     </section>
   </main>
 
@@ -674,7 +700,7 @@
         </ul>
       </div>
 
-      <div class="guide-card" style="border-left-color:var(--blue)">
+      <div class="guide-card" id="usloviya" style="border-left-color:var(--blue)">
         <h3>ℹ️ Условия использования</h3>
         <ul>
           <li>Карта носит исключительно справочный и информационный характер и не является официальным источником МЧС, ЕДДС или органов власти.</li>
@@ -1057,7 +1083,12 @@
       if (lastFocusEl && typeof lastFocusEl.focus === 'function') lastFocusEl.focus();
     }
     document.getElementById('guideBtn').onclick = () => openModal('guideModal');
-    document.getElementById('openTermsLink').onclick = () => openModal('guideModal');
+    document.getElementById('openTermsLink').addEventListener('click', (e) => {
+      e.preventDefault();
+      openModal('guideModal');
+      const terms = document.getElementById('usloviya');
+      if (terms && typeof terms.scrollIntoView === 'function') terms.scrollIntoView({ block: 'nearest' });
+    });
     document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => closeModal(b.dataset.close));
     document.querySelectorAll('.modal-bg').forEach(bg => {
       bg.addEventListener('click', e => { if (e.target === bg) closeModal(bg.id); });
@@ -1094,6 +1125,9 @@
     let userCoords = null, geoWatchId = null, lastProximityAlertId = null;
     let lastSavedAlertKeys = new Set();
     let activeZones = []; // { id, lat, lon, radius, level, place, circle, card, ttlEl, expiresAt }
+    let districtThreats = [];
+    let liveZoneKeys = new Map();
+    let missileAlertState = null;
     let total = 0, nextId = 1, demoStarted = false;
     let savedPlaces = [];
     let placeMarkers = [];
@@ -1103,7 +1137,7 @@
     savedPlaces = loadPlaces();
 
     function nowTime() {
-      return new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      return new Date().toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' });
     }
     function plural(n, one, few, many) {
       const m10 = n % 10, m100 = n % 100;
@@ -1516,12 +1550,38 @@
     }
 
     /* ---------- Работа с зонами и TTL ---------- */
+    function renderMissileBanner(alert) {
+      const banner = document.getElementById('missileBanner');
+      const timeEl = document.getElementById('missileTime');
+      if (!banner) return;
+      missileAlertState = alert && alert.active ? alert : null;
+      if (!missileAlertState) {
+        banner.classList.remove('show');
+        if (timeEl) timeEl.textContent = '';
+        return;
+      }
+      const started = Date.parse(missileAlertState.createdAt) || 0;
+      if (started && Date.now() - started >= 2 * 60 * 60 * 1000) {
+        missileAlertState = null;
+        banner.classList.remove('show');
+        if (timeEl) timeEl.textContent = '';
+        return;
+      }
+      banner.classList.add('show');
+      if (timeEl) timeEl.textContent = missileAlertState.time || '';
+    }
+
     function recomputeOverallStatus() {
-      const hasHigh = activeZones.some(z => z.level === 'high');
-      const hasMed = activeZones.some(z => z.level === 'medium');
+      const mappedHigh = activeZones.some(z => z.level === 'high');
+      const mappedMed = activeZones.some(z => z.level === 'medium');
+      const unnamedHigh = districtThreats.some(z => z.level === 'high');
+      const unnamedMed = districtThreats.some(z => z.level === 'medium');
+      const hasHigh = mappedHigh || unnamedHigh;
+      const hasMed = mappedMed || unnamedMed;
+      const hasUnnamed = districtThreats.length > 0;
       if (safeCircle && map) { map.geoObjects.remove(safeCircle); safeCircle = null; }
 
-      if (!hasHigh && !hasMed) {
+      if (!hasHigh && !hasMed && !hasUnnamed) {
         if (map) {
           safeCircle = new ymaps.Circle([CENTER, 2600],
             { balloonContent: '<b>рп. Климово</b><br>Опасности нет' },
@@ -1530,6 +1590,9 @@
         }
         statusEl.className = 'status safe';
         statusText.textContent = 'ОТБОЙ — опасности нет';
+      } else if (hasUnnamed && !activeZones.length) {
+        statusEl.className = hasHigh ? 'status' : 'status medium';
+        statusText.textContent = 'Угроза в районе (место не определено)';
       } else if (hasHigh) {
         statusEl.className = 'status';
         statusText.textContent = `Уровень: ВЫСОКИЙ (активных зон: ${activeZones.length})`;
@@ -1572,6 +1635,12 @@
           z.ttlEl.textContent = z.ambush ? ambushTtlLabel(z.startedAt) : ('⏳ ' + formatLeft(left));
         }
       }
+      districtThreats = districtThreats.filter(z => {
+        if ((z.expiresAt || 0) > now) return true;
+        changed = true;
+        return false;
+      });
+      if (missileAlertState) renderMissileBanner(missileAlertState);
       if (changed) recomputeOverallStatus();
     }, 1000);
 
@@ -1699,6 +1768,7 @@
     function allClear(a) {
       markFeedUpdated(Date.now(), feedMode);
       for (const z of [...activeZones]) removeZone(z, 'общий отбой');
+      districtThreats = [];
       addCard(a, true, CENTER, null, null);
       recomputeOverallStatus();
       fitMapViewport();
@@ -1752,12 +1822,17 @@
 
       const type = threatInfo(a);
       const div = document.createElement('div');
-      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}`;
+      const unknown = !!(a.unnamed || a.districtThreat);
+      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}`;
+      div.tabIndex = 0;
+      div.setAttribute('role', 'button');
+      if (a.id) div.dataset.feedId = String(a.id);
       div.innerHTML = `
         <div class="alert-top">
           <span class="badge ${a.level}">${a.allClear ? 'ОТБОЙ ОПАСНОСТИ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
+          ${unknown ? '<span class="ttl-chip">место не определено</span>' : ''}
           ${ttlLabel ? `<span class="ttl-chip${a.ttlGone ? ' gone' : ''}">${a.ttlGone || ttlLabel.startsWith('сидит') || ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
         </div>
         <div class="text">${escapeHtml(a.text)}</div>
@@ -1778,14 +1853,28 @@
           url: sourceUrlFor(a)
         });
       });
-      div.onclick = () => {
+      const openCard = () => {
         if (!map) return;
+        if (!coords || coords[0] == null || coords[1] == null) return;
         map.setCenter(coords, circle ? 15 : 13, { duration: 400 });
         if (circle && map.geoObjects.indexOf(circle) !== -1 && circle.balloon) circle.balloon.open();
       };
+      div.onclick = openCard;
+      div.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        openCard();
+      });
       if (a.append) panel.appendChild(div);
-      else panel.insertBefore(div, panel.firstChild);
-      panel.scrollTop = 0;
+      else {
+        const dayHead = panel.firstChild && panel.firstChild.classList && panel.firstChild.classList.contains('feed-day')
+          ? panel.firstChild
+          : null;
+        if (dayHead && dayHead.nextSibling) panel.insertBefore(div, dayHead.nextSibling);
+        else if (dayHead) panel.appendChild(div);
+        else panel.insertBefore(div, panel.firstChild);
+      }
+      if (!a.keepScroll) panel.scrollTop = 0;
       const cap = feedMode === 'live' ? LIVE_MAX_ITEMS : MAX_ITEMS;
       while (panel.querySelectorAll('.alert').length > cap) {
         const cards = panel.querySelectorAll('.alert');
@@ -1961,12 +2050,20 @@
         radius: z.radius,
         untilClear: !!z.untilClear,
         placeId: z.placeId,
-        createdAt: z.createdAt
+        createdAt: z.createdAt,
+        unnamed: !!z.unnamed,
+        districtThreat: !!z.districtThreat
       };
+    }
+
+    function liveZoneKey(z) {
+      return [z.id || z.postId || '', z.placeId || '', z.roadId || '', z.unnamed ? 'u' : 'm'].join('|');
     }
 
     function clearLiveZones() {
       [...activeZones].forEach(z => removeZone(z, 'обновление ленты'));
+      liveZoneKeys = new Map();
+      districtThreats = [];
     }
 
     function drawLiveZone(z, isNew) {
@@ -2038,91 +2135,216 @@
       const expiresAt = startedAt + ttlMs;
       if (expiresAt <= Date.now()) {
         removeZoneObjects({ circle, line, lineOutline, marker });
-        return;
+        return null;
       }
-      activeZones.push({
+      const drawn = {
         id: nextId++, lat: a.lat, lon: a.lon, radius, level: a.level, place: a.place,
         circle, line, lineOutline, marker, card: null, ttlEl: null, expiresAt, startedAt,
         untilClear: false, ambush, path, threatType: ambush ? 'ambush' : a.threatType,
-        postId: z.postId || z.id
-      });
+        postId: z.postId || z.id, zoneKey: liveZoneKey(z)
+      };
+      activeZones.push(drawn);
+      liveZoneKeys.set(drawn.zoneKey, drawn);
       if (isNew && (a.level === 'high' || a.level === 'medium')) playAlertSound();
+      return drawn;
+    }
+
+    function syncLiveZones(parsed, announceNew) {
+      const next = parsed.active || [];
+      const mapped = next.filter(z => !z.unnamed && z.lat != null && z.lon != null);
+      const nextKeys = new Set(mapped.map(liveZoneKey));
+      const newMapped = [];
+      mapped.forEach(z => {
+        const key = liveZoneKey(z);
+        const existing = liveZoneKeys.get(key);
+        if (existing) {
+          existing.level = z.level || existing.level;
+          existing.place = z.place || existing.place;
+          return;
+        }
+        const drawn = drawLiveZone(z, false);
+        if (drawn) newMapped.push(z);
+      });
+      [...liveZoneKeys.keys()].forEach(key => {
+        if (nextKeys.has(key)) return;
+        const zone = liveZoneKeys.get(key);
+        if (zone) removeZone(zone, 'снято');
+        liveZoneKeys.delete(key);
+      });
+      districtThreats = next.filter(z => z.unnamed || z.districtThreat).map(z => {
+        const startedAt = Date.parse(z.createdAt) || Date.now();
+        const ttlMs = z.kind === 'ambush' ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
+        return {
+          id: z.id,
+          level: z.level || 'high',
+          expiresAt: startedAt + ttlMs,
+          unnamed: true
+        };
+      }).filter(z => z.expiresAt > Date.now());
+      const hadNewThreat = announceNew && liveReady && (newMapped.length > 0 || districtThreats.some(z => !liveKnownIds.has(String(z.id))));
+      if (hadNewThreat) {
+        if (newMapped[0]) focusDemoAlert(liveAlertFromZone(newMapped[0]));
+        if (newMapped.some(z => z.level === 'high' || z.level === 'medium') || districtThreats.length) playAlertSound();
+      }
+      return hadNewThreat;
+    }
+
+    function feedItemId(item) {
+      return String(item.id || item.createdAt || item.text);
+    }
+
+    function liveCardPayload(item, ttlGone) {
+      return {
+        id: item.id,
+        level: item.level || (item.allClear || item.kind === 'info' ? 'low' : 'high'),
+        threatType: item.threatType,
+        kind: item.kind,
+        place: item.place,
+        text: item.text,
+        time: item.time || nowTime(),
+        source: item.source || 'Центр ЕДДС',
+        url: item.url,
+        allClear: !!item.allClear,
+        localClear: !!item.localClear,
+        strikeClear: !!item.strikeClear,
+        lat: item.lat,
+        lon: item.lon,
+        unnamed: !!item.unnamed,
+        districtThreat: !!item.districtThreat,
+        append: true,
+        keepScroll: true,
+        ttlGone
+      };
+    }
+
+    function liveTtlState(item) {
+      const startedAt = item.createdAt ? Date.parse(item.createdAt) : NaN;
+      const ambush = item.kind === 'ambush' || item.threatType === 'ambush';
+      const threat = item.kind === 'fpv' || item.kind === 'uav' || ambush;
+      let ttlLabel = null;
+      let ttlGone = false;
+      if (item.ttlGone && item.ttlChip) {
+        ttlLabel = item.ttlChip;
+        ttlGone = true;
+      } else if (threat && item.cardState !== 'cleared' && item.cardState !== 'expired' && Number.isFinite(startedAt)) {
+        const ttlMs = ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
+        const left = startedAt + ttlMs - Date.now();
+        ttlLabel = left > 0 ? (ambush ? ambushTtlLabel(startedAt) : formatLeft(left)) : 'истекло';
+        ttlGone = !(left > 0);
+      }
+      return { ttlLabel, ttlGone };
+    }
+
+    function bindZoneTtl(item, ttlEl, ttlGone) {
+      if (!ttlEl || ttlGone) return;
+      activeZones.forEach(z => {
+        if (!z.ttlEl && String(z.postId || '') === String(item.id)) z.ttlEl = ttlEl;
+      });
     }
 
     function renderLiveCards(feedItems, announceNew) {
       const empty = panel.querySelector('.empty');
       if (empty) empty.remove();
-      const incomingIds = new Set((feedItems || []).map(item => String(item.id || item.createdAt || item.text)));
+      const items = feedItems || [];
+      const incomingIds = new Set(items.map(feedItemId));
       const hadCards = liveKnownIds.size > 0;
-      panel.innerHTML = '';
-      feedLog = [];
-      total = 0;
-      let lastDay = '';
-      (feedItems || []).forEach(item => {
-        const day = moscowDayKey(item.createdAt);
-        if (day && day !== lastDay) {
-          const head = document.createElement('div');
-          head.className = 'feed-day';
-          head.textContent = feedDayLabel(item.createdAt);
-          panel.appendChild(head);
-          lastDay = day;
-        }
-        const isNew = announceNew && hadCards && !liveKnownIds.has(String(item.id || item.createdAt || item.text));
-        const startedAt = item.createdAt ? Date.parse(item.createdAt) : NaN;
-        const ambush = item.kind === 'ambush' || item.threatType === 'ambush';
-        const threat = item.kind === 'fpv' || item.kind === 'uav' || ambush;
-        let ttlLabel = null;
-        let ttlGone = false;
-        if (item.ttlGone && item.ttlChip) {
-          ttlLabel = item.ttlChip;
-          ttlGone = true;
-        } else if (threat && item.cardState !== 'cleared' && item.cardState !== 'expired' && Number.isFinite(startedAt)) {
-          const ttlMs = ambush ? AMBUSH_ZONE_TTL_MS : ZONE_TTL_MS;
-          const left = startedAt + ttlMs - Date.now();
-          ttlLabel = left > 0 ? (ambush ? ambushTtlLabel(startedAt) : formatLeft(left)) : 'истекло';
-          ttlGone = !(left > 0);
-        }
-        const { ttlEl } = addCard({
-          id: item.id,
-          level: item.level || (item.allClear || item.kind === 'info' ? 'low' : 'high'),
-          threatType: item.threatType,
-          kind: item.kind,
-          place: item.place,
-          text: item.text,
-          time: item.time || nowTime(),
-          source: item.source || 'Центр ЕДДС',
-          url: item.url,
-          allClear: !!item.allClear,
-          localClear: !!item.localClear,
-          strikeClear: !!item.strikeClear,
-          lat: item.lat,
-          lon: item.lon,
-          append: true,
-          ttlGone
-        }, isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttlLabel);
-        if (ttlEl && !ttlGone) {
-          activeZones.forEach(z => {
-            if (!z.ttlEl && String(z.postId || '') === String(item.id)) z.ttlEl = ttlEl;
-          });
-        }
-      });
-      if (!(feedItems || []).length) {
-        panel.innerHTML = '<div class="empty">Сообщений пока нет</div>';
+      const prevScroll = panel.scrollTop;
+      const prevHeight = panel.scrollHeight;
+      const atTop = prevScroll <= 4;
+      const existingCards = panel.querySelectorAll('.alert[data-feed-id]');
+      const canPatch = liveReady && existingCards.length > 0;
+
+      if (!canPatch) {
+        panel.innerHTML = '';
+        feedLog = [];
+        total = 0;
+        let lastDay = '';
+        items.forEach(item => {
+          const day = moscowDayKey(item.createdAt);
+          if (day && day !== lastDay) {
+            const head = document.createElement('div');
+            head.className = 'feed-day';
+            head.textContent = feedDayLabel(item.createdAt);
+            panel.appendChild(head);
+            lastDay = day;
+          }
+          const isNew = announceNew && hadCards && !liveKnownIds.has(feedItemId(item));
+          const ttl = liveTtlState(item);
+          const { ttlEl } = addCard(liveCardPayload(item, ttl.ttlGone), isNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttl.ttlLabel);
+          bindZoneTtl(item, ttlEl, ttl.ttlGone);
+        });
+        if (!items.length) panel.innerHTML = '<div class="empty">Сообщений пока нет</div>';
+        liveKnownIds = incomingIds;
+        if (!atTop) panel.scrollTop = prevScroll;
+        return;
       }
+
+      const knownCards = new Map();
+      existingCards.forEach(card => knownCards.set(card.dataset.feedId, card));
+      items.forEach(item => {
+        const card = knownCards.get(feedItemId(item));
+        if (!card) return;
+        const ttl = liveTtlState(item);
+        const ttlEl = card.querySelector('.ttl-chip:not(.gone)') || card.querySelector('.ttl-chip');
+        if (item.cardState === 'cleared' || item.cardState === 'expired' || ttl.ttlGone) card.classList.add('expired');
+        else card.classList.remove('expired');
+        if (ttlEl && ttl.ttlLabel) {
+          ttlEl.textContent = ttl.ttlGone || String(ttl.ttlLabel).startsWith('сидит') ? ttl.ttlLabel : ('⏳ ' + ttl.ttlLabel);
+          ttlEl.classList.toggle('gone', !!ttl.ttlGone);
+        }
+        bindZoneTtl(item, ttlEl, ttl.ttlGone);
+      });
+
+      const newItems = items.filter(item => !liveKnownIds.has(feedItemId(item)));
+      if (newItems.length) {
+        const firstCard = panel.querySelector('.alert, .feed-day, .empty');
+        newItems.slice().reverse().forEach(item => {
+          const ttl = liveTtlState(item);
+          const payload = liveCardPayload(item, ttl.ttlGone);
+          payload.append = false;
+          payload.keepScroll = true;
+          addCard(payload, announceNew, item.lat != null ? [item.lat, item.lon] : CENTER, null, ttl.ttlLabel);
+        });
+        if (firstCard && firstCard.parentNode !== panel) {
+          /* cards were inserted at top by addCard */
+        }
+      }
+
+      knownCards.forEach((card, id) => {
+        if (!incomingIds.has(id)) card.remove();
+      });
+
       liveKnownIds = incomingIds;
+      feedLog = items.map(item => ({
+        level: item.level, threatType: item.threatType, kind: item.kind, place: item.place, text: item.text,
+        time: item.time, source: item.source, url: item.url, allClear: !!item.allClear,
+        localClear: !!item.localClear, strikeClear: !!item.strikeClear,
+        urgent: !!item.urgent, lat: item.lat, lon: item.lon, id: item.id
+      }));
+      total = items.length;
+      counterEl.textContent = total + ' ' + plural(total, 'сообщение', 'сообщения', 'сообщений');
+      if (!atTop) {
+        panel.scrollTop = prevScroll + Math.max(0, panel.scrollHeight - prevHeight);
+      } else {
+        panel.scrollTop = 0;
+      }
     }
 
     function applyLiveState(payload, parsed, opts) {
       const announceNew = !!(opts && opts.announceNew);
-      const newThreat = announceNew && liveReady && (parsed.active || []).some(z => !liveKnownIds.has(String(z.id)));
-      clearLiveZones();
-      (parsed.active || []).forEach(z => drawLiveZone(z, newThreat && !liveKnownIds.has(String(z.id))));
+      const firstPaint = !liveReady;
+      syncLiveZones(parsed, announceNew);
       renderLiveCards(parsed.feedItems || [], announceNew);
       renderDaySummary(parsed);
+      renderMissileBanner(parsed.missileAlert || null);
       recomputeOverallStatus();
       markFeedUpdated(Date.now(), feedMode === 'demo' ? 'demo' : 'live');
       liveReady = true;
-      if (parsed.allClear) fitDemoBounds(300);
+      if (firstPaint) {
+        const firstMapped = (parsed.active || []).find(z => !z.unnamed && z.lat != null);
+        if (firstMapped) focusDemoAlert(liveAlertFromZone(firstMapped));
+        else fitDemoBounds(0);
+      }
     }
 
     function restoreLiveCache() {
@@ -2193,7 +2415,6 @@
       skipDemo = true;
       feedMode = 'live';
       ZONE_TTL_MS = LIVE_ZONE_TTL_MS;
-      recomputeOverallStatus();
       fitDemoBounds(0);
       loadPlacesDb().then(() => {
         restoreLiveCache();
