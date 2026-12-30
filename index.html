@@ -297,6 +297,7 @@
       max-width: calc(100% - 60px);
     }
     .legend-panel.balloon-open { display: none; }
+    .map-wrap.balloon-open .map-expand-btn { visibility: hidden; pointer-events: none; }
     .legend-toggle {
       display: inline-flex; align-items: center; gap: 4px;
       min-height: 32px; padding: 4px 9px; border-radius: 9px; cursor: pointer;
@@ -1215,7 +1216,7 @@
     const legendToggle = document.getElementById('legendToggle');
     let legendOpen = false;
     let legendBalloonOpen = false;
-    let legendMargin = null;
+    let mapMargins = [];
 
     function phoneLegendDefault() {
       return !(window.matchMedia && window.matchMedia('(max-width: 599px)').matches);
@@ -1231,6 +1232,8 @@
     function applyLegendState() {
       if (!legendPanel || !legendEl || !legendToggle) return;
       legendPanel.classList.toggle('balloon-open', legendBalloonOpen);
+      const wrap = document.getElementById('mapWrap');
+      if (wrap) wrap.classList.toggle('balloon-open', legendBalloonOpen);
       legendEl.hidden = !legendOpen;
       legendToggle.setAttribute('aria-expanded', legendOpen ? 'true' : 'false');
       legendToggle.textContent = legendOpen ? 'ⓘ Скрыть' : 'ⓘ Легенда';
@@ -1249,22 +1252,33 @@
       if (open) keepBalloonInView();
     }
 
+    function clearMapMargins() {
+      mapMargins.forEach((margin) => {
+        try { if (margin && margin.remove) margin.remove(); } catch (e) {}
+      });
+      mapMargins = [];
+    }
+
     function updateMapLegendMargin() {
       if (!map || !map.margin || !legendPanel) return;
-      if (legendMargin && legendMargin.remove) {
-        try { legendMargin.remove(); } catch (e) {}
-        legendMargin = null;
-      }
-      if (legendBalloonOpen || !legendOpen) return;
-      const box = legendPanel.getBoundingClientRect();
+      clearMapMargins();
       const mapBox = map.container.getParentElement().getBoundingClientRect();
-      const height = Math.max(36, Math.round(mapBox.bottom - box.top + 8));
-      legendMargin = map.margin.addArea({
-        left: 0,
-        bottom: 0,
-        width: '100%',
-        height: height
-      });
+      if (!legendBalloonOpen && legendOpen) {
+        const box = legendPanel.getBoundingClientRect();
+        const height = Math.max(36, Math.round(mapBox.bottom - box.top + 8));
+        mapMargins.push(map.margin.addArea({
+          left: 0,
+          bottom: 0,
+          width: '100%',
+          height: height
+        }));
+      }
+      mapMargins.push(map.margin.addArea({
+        right: 0,
+        top: 0,
+        width: 56,
+        height: 96
+      }));
     }
 
     function keepBalloonInView() {
