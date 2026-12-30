@@ -1,5 +1,5 @@
 /* App-shell cache for the Klimovo danger map. Same-origin only: Yandex Maps and Metrika are never intercepted. */
-const CACHE_VERSION = 'klimovo-shell-v20';
+const CACHE_VERSION = 'klimovo-shell-v21';
 const SHELL = [
   './',
   './index.html',

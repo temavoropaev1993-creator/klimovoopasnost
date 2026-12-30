@@ -1949,7 +1949,7 @@
           <span class="badge ${a.level}">${a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
-          ${unknown ? '<span class="ttl-chip">место не определено</span>' : ''}
+          ${unknown ? '<span class="ttl-chip place-chip">место не определено</span>' : ''}
           ${ttlLabel ? `<span class="ttl-chip${a.ttlGone ? ' gone' : ''}">${a.ttlGone || ttlLabel.startsWith('сидит') || ttlLabel.startsWith('до отбоя') ? ttlLabel : '⏳ ' + ttlLabel}</span>` : ''}
         </div>
         <div class="text">${escapeHtml(a.text)}</div>
@@ -1958,7 +1958,7 @@
           <a class="source-link" href="${escapeHtml(sourceUrlFor(a))}" target="_blank" rel="noopener noreferrer">Центр ЕДДС</a>
           <button class="card-share" type="button">Поделиться</button>
         </div>`;
-      const ttlEl = div.querySelector('.ttl-chip');
+      const ttlEl = div.querySelector('.ttl-chip:not(.place-chip)');
       const sourceLink = div.querySelector('.source-link');
       const cardShare = div.querySelector('.card-share');
       sourceLink.addEventListener('click', e => e.stopPropagation());
@@ -2510,7 +2510,7 @@
           return;
         }
         const ttl = liveTtlState(item);
-        let ttlEl = card.querySelector('.ttl-chip:not(.gone)') || card.querySelector('.ttl-chip');
+        let ttlEl = card.querySelector('.ttl-chip:not(.place-chip):not(.gone)') || card.querySelector('.ttl-chip:not(.place-chip)');
         if (item.cardState === 'cleared' || item.cardState === 'expired' || ttl.ttlGone) card.classList.add('expired');
         else card.classList.remove('expired');
         if (!ttlEl && ttl.ttlLabel) {
