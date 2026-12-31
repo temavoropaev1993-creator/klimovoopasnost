@@ -136,9 +136,8 @@
 
     /* ---------- Шапка ---------- */
     header {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      display: flex; flex-direction: column; align-items: stretch; gap: 8px;
       padding: 10px 12px; background: var(--card); border-bottom: 1px solid var(--line);
-      flex-wrap: wrap;
     }
     .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .brand-icon {
@@ -148,7 +147,11 @@
     }
     .brand-title { font-weight: 700; font-size: 15px; line-height: 1.1; white-space: nowrap; }
     .brand-sub { font-size: 11px; color: var(--muted); }
-    .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+    .actions {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      width: 100%; flex-wrap: nowrap;
+    }
+    .actions-group { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       background: var(--card2); color: var(--text); border: 1px solid var(--line);
@@ -167,11 +170,15 @@
     @media (max-width: 560px) {
       header { padding: 8px 10px; gap: 6px; }
       .brand-icon { width: 28px; height: 28px; font-size: 14px; }
-      .actions { gap: 4px; max-width: 100%; }
+      .actions { gap: 8px; max-width: 100%; }
+      .actions-group { gap: 4px; }
       .btn .lbl { display: none; }
       .btn { padding: 6px 8px; font-size: 14px; min-height: 40px; min-width: 40px; }
       .brand-sub { display: none; }
       .theme-btn .lbl { display: none; }
+    }
+    @media (max-width: 679px) {
+      .actions .btn .lbl { display: none; }
     }
 
     /* ---------- Статус и гео-полоса ---------- */
@@ -576,12 +583,16 @@
       </div>
     </div>
     <div class="actions">
-      <button class="btn gold" id="placesBtn" type="button" title="Мои точки — дом, работа, школа" aria-label="Мои точки">⭐ <span class="lbl">Мои точки</span></button>
-      <button class="btn font-btn" id="fontBtn" type="button" title="Размер шрифта" aria-label="Размер шрифта">Аа <span class="lbl" id="fontBtnLbl">Обычный</span></button>
-      <button class="btn" id="geoBtn" type="button" title="Определить моё местоположение" aria-label="Где я?">📍 <span class="lbl">Где я?</span></button>
-      <button class="btn" id="guideBtn" type="button" title="Памятка: что делать" aria-label="Памятка">📖 <span class="lbl">Памятка</span></button>
-      <button class="btn" id="soundBtn" type="button" title="Звук оповещений" aria-label="Звук оповещений">🔔 <span class="lbl">Звук</span></button>
-      <button class="btn" id="shareBtn" type="button" title="Поделиться и открыть Центр ЕДДС" aria-label="Поделиться">↗ <span class="lbl">Поделиться</span></button>
+      <div class="actions-group">
+        <button class="btn gold" id="placesBtn" type="button" title="Мои точки — дом, работа, школа" aria-label="Мои точки">⭐ <span class="lbl">Мои точки</span></button>
+        <button class="btn" id="geoBtn" type="button" title="Определить моё местоположение" aria-label="Где я?">📍 <span class="lbl">Где я?</span></button>
+        <button class="btn" id="guideBtn" type="button" title="Памятка: что делать" aria-label="Памятка">📖 <span class="lbl">Памятка</span></button>
+      </div>
+      <div class="actions-group">
+        <button class="btn font-btn" id="fontBtn" type="button" title="Размер шрифта" aria-label="Размер шрифта">Аа <span class="lbl" id="fontBtnLbl">Обычный</span></button>
+        <button class="btn" id="soundBtn" type="button" title="Звук оповещений" aria-label="Звук оповещений">🔔 <span class="lbl">Звук</span></button>
+        <button class="btn" id="shareBtn" type="button" title="Поделиться и открыть Центр ЕДДС" aria-label="Поделиться">↗ <span class="lbl">Поделиться</span></button>
+      </div>
     </div>
   </header>
 
