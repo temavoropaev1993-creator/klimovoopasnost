@@ -10,6 +10,8 @@
   const AMBUSH_TTL_MS = 5 * 60 * 60 * 1000;
   const MISSILE_TTL_MS = 2 * 60 * 60 * 1000;
   const DISTRICT_UNKNOWN_PLACE = 'Климовский район';
+  // Bare «вышка/вышки/вышек/вышке/вышку» maps here. Change this id to retarget.
+  const BARE_VYSHKA_PLACE_ID = 'vyshki-svetofor';
 
   function normalizeText(text) {
     return String(text || '')
@@ -18,6 +20,7 @@
       .replace(/ж\s*\/\s*д/g, 'жд')
       .replace(/[_/\\|]+/g, ' ')
       .replace(/[—–−-]+/g, ' ')
+      .replace(/\.+/g, ' ')
       .replace(/[«»"'`]/g, ' ')
       .replace(/№/g, ' ')
       .replace(/\s+/g, ' ')
@@ -114,6 +117,8 @@
       add(data.places.find((p) => p.id === 'zhd-vokzal'), 78);
     }
 
+    matchSpecialLandmarks(hay, data, add);
+
     data.places.forEach((place) => {
       const wholeWord = !!place.wholeWord;
       const aliases = place.aliases || [];
@@ -162,8 +167,51 @@
       }
     }
 
+    const mentionsStadium = /стадион/.test(hay);
+    if (mentionsStadium) {
+      const towerIdx = found.findIndex((item) => item.place.id === BARE_VYSHKA_PLACE_ID);
+      if (towerIdx >= 0 && !/светофор|светофот/.test(hay)) {
+        seen.delete(BARE_VYSHKA_PLACE_ID);
+        found.splice(towerIdx, 1);
+      }
+    }
+
     found.sort((a, b) => b.score - a.score);
     return found.map((item) => item.place);
+  }
+
+  function detectSchoolNumber(hay) {
+    const text = String(hay || '');
+    let m = text.match(/(?:^|[^0-9а-я])(?:сош\s+)?школ[а-я]*\s+(?:номер\s+)?([123])(?:$|[^0-9])/);
+    if (m) return m[1];
+    m = text.match(/(?:^|[^0-9а-я])([123])\s*(?:я|й|ой|ая|ою|ую|ого|ому|ым|ом|им|ем|ей)?\s*школ/);
+    if (m) return m[1];
+    if (/(?:^|[^а-я])перв[а-я]*\s+школ/.test(text)) return '1';
+    if (/(?:^|[^а-я])втор[а-я]*\s+школ/.test(text)) return '2';
+    if (/(?:^|[^а-я])трет[а-я]*\s+школ/.test(text)) return '3';
+    m = text.match(/(?:^|[^а-я0-9])сош\s*(?:номер\s+)?([123])(?:$|[^0-9])/);
+    if (m) return m[1];
+    return null;
+  }
+
+  function matchSpecialLandmarks(hay, data, add) {
+    const schoolNum = detectSchoolNumber(hay);
+    if (schoolNum) add(data.places.find((p) => p.id === 'school-' + schoolNum), 96);
+
+    if (/стадион/.test(hay)) add(data.places.find((p) => p.id === 'stadium'), 90);
+
+    if (hasWord(hay, 'дк') || /(?:^|[^а-я])дом[а-я]*\s+культур/.test(hay)) {
+      add(data.places.find((p) => p.id === 'dk'), 90);
+    }
+    if (hasWord(hay, 'црб')) add(data.places.find((p) => p.id === 'crb'), 90);
+
+    const mentionsStadium = /стадион/.test(hay);
+    if (/светофор|светофот/.test(hay)) {
+      add(data.places.find((p) => p.id === 'vyshki-svetofor'), 92);
+    }
+    if (!mentionsStadium && /(?:^|[^а-я0-9])выш(?:ка|ки|ек|ке|ку|кой|ками|ках|кам)(?:$|[^а-я0-9])/.test(hay)) {
+      add(data.places.find((p) => p.id === BARE_VYSHKA_PLACE_ID), 88);
+    }
   }
 
   function settlementMatches(matched) {
@@ -618,10 +666,11 @@
   }
 
   function hasNamedTarget(textNorm, db) {
-    if (/(климово|сачкович|чернооков|ченооков|ропск|чурович|брахлов|сушан|любечан|юркович|хоромн|кириллов|истопк|могилев|плавн|солов|буда|куршанов|митьков|рудня|забрам|фоевич|шумилов|новозыбк|райпо|стадион|вышк|мираторг|октябрьск|школа|вокзал|военн)/.test(textNorm)) {
+    if (/(климово|сачкович|чернооков|ченооков|ропск|чурович|брахлов|сушан|любечан|юркович|хоромн|кириллов|истопк|могилев|плавн|солов|буда|куршанов|митьков|рудня|забрам|фоевич|шумилов|новозыбк|райпо|стадион|мираторг|октябрьск|школа|вокзал|военн|квартал|ледов|больниц|светофор|светофот|дохнов|вдохнов)/.test(textNorm)) {
       return true;
     }
-    if (['гг', 'нр', 'ср', 'вч', 'жд', 'пост'].some((abbr) => hasWord(textNorm, abbr))) return true;
+    if (/(?:^|[^а-я0-9])выш(?:ка|ки|ек|ке|ку|кой)(?:$|[^а-я0-9])/.test(textNorm)) return true;
+    if (['гг', 'нр', 'ср', 'вч', 'жд', 'пост', 'дк', 'црб'].some((abbr) => hasWord(textNorm, abbr))) return true;
     if (!db) return false;
     return matchPlaces(textNorm, db).some((place) => place && place.id !== 'gg');
   }
@@ -772,7 +821,15 @@
     stadium: 'klimovo',
     raipo: 'klimovo',
     'school-1': 'klimovo',
+    'school-2': 'klimovo',
+    'school-3': 'klimovo',
+    kvartal: 'klimovo',
+    ledovyy: 'klimovo',
+    dk: 'klimovo',
+    crb: 'klimovo',
+    'vyshki-svetofor': 'klimovo',
     'zhd-vokzal': 'klimovo',
+    vch: 'klimovo',
     'oktyabrskaya-klimovo': 'klimovo',
     miratorg: 'sachkovichi',
     'post-sachkovichi': 'sachkovichi',
@@ -1244,6 +1301,54 @@
     return item.kind === 'fpv' || item.kind === 'uav';
   }
 
+  function hasFpvContinuationCue(textNorm) {
+    return /(?:^|[^а-я0-9])(?:в\s+районе|в\s+стор(?:ону)?|у|над|за)\s+/.test(String(textNorm || ''));
+  }
+
+  function isBarePlaceContinuation(textNorm, db) {
+    const hay = String(textNorm || '');
+    const matched = matchPlaces(hay, db).filter((place) => place && place.id && place.id !== 'gg');
+    if (!matched.length) return false;
+    const needles = [];
+    matched.forEach((place) => {
+      [place && place.name].concat((place && place.aliases) || []).concat((place && place.stems) || []).forEach((name) => {
+        const n = normalizeText(name);
+        if (n.length >= 3) needles.push(n);
+      });
+    });
+    const fillers = {
+      в: 1, на: 1, у: 1, над: 1, за: 1, к: 1, от: 1, по: 1, и: 1,
+      район: 1, районе: 1, району: 1, района: 1, стор: 1, сторону: 1
+    };
+    const leftover = tokenizeNorm(hay).filter((token) => {
+      if (!token || fillers[token]) return false;
+      if (/^\d+$/.test(token)) return false;
+      if (needles.some((needle) => needle === token || needle.includes(token) || token.includes(needle))) return false;
+      return true;
+    });
+    return leftover.length === 0;
+  }
+
+  function isFpvContinuationMessage(textNorm, db) {
+    const hay = String(textNorm || '');
+    if (!hay) return false;
+    if (hasFpvWord(hay) || /бпла/.test(hay)) return false;
+    if (isMissileText(hay) || hasOtboy(hay) || hasCalmWord(hay) || hasNoFixationPhrase(hay)) return false;
+    if (isStrikeClear(hay) || isFpvRedClear(hay) || isCorrection(hay) || isZhdun(hay)) return false;
+    const named = matchPlaces(hay, db).some((place) => place && place.id && place.id !== 'gg');
+    if (!named) return false;
+    if (hasFpvContinuationCue(hay)) return true;
+    return isBarePlaceContinuation(hay, db);
+  }
+
+  function hasActiveFpvEpisode(active, atMs) {
+    return (active || []).some((zone) => {
+      if (!zone || (zone.kind !== 'fpv' && zone.kind !== 'uav')) return false;
+      if (Number.isFinite(atMs) && zonePastTtl(zone, atMs)) return false;
+      return true;
+    });
+  }
+
   function isEpisodeWalkStop(item) {
     if (!item) return false;
     return item.kind === 'all_clear' || item.kind === 'all_clear_local' || item.kind === 'strike'
@@ -1383,7 +1488,19 @@
       if (Number.isFinite(parseNow)) {
         expireActiveZones(active, eventAt, (zone) => noteFate(zone, 'expired', 'истекло'));
       }
+      let continuation = false;
+      if (!dashClear && kind === 'info' && isFpvContinuationMessage(textNorm, db) && hasActiveFpvEpisode(active, eventAt)) {
+        kind = 'fpv';
+        continuation = true;
+      }
       const loc = pickLocation(text, db, kind === 'ambush' ? 'ambush' : kind);
+      if (continuation) {
+        loc.highlight = 'threat_circle';
+        (loc.zones || []).forEach((zone) => {
+          zone.level = 'high';
+          zone.highlight = 'threat_circle';
+        });
+      }
       const createdAt = post && post.createdAt ? post.createdAt : '';
       const link = (post && post.link) || (post && post.forward && post.forward.postLink) || '';
       const source = post && post.isForward && post.forward && post.forward.channelTitle
@@ -1420,7 +1537,7 @@
         unnamed: false,
         districtThreat: false,
         unknownPlaces: leftoverPlaceTokens(text, db),
-        level: kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike' ? 'low' : (kind === 'info' ? 'low' : ((loc.zones || []).some((z) => z.level === 'high') ? 'high' : ((loc.zones || []).some((z) => z.level === 'medium') ? 'medium' : 'high'))),
+        level: kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike' ? 'low' : (kind === 'info' ? 'low' : (continuation ? 'high' : ((loc.zones || []).some((z) => z.level === 'high') ? 'high' : ((loc.zones || []).some((z) => z.level === 'medium') ? 'medium' : 'high')))),
         feedOnly: kind === 'info',
         darts: hasDartsWord(text),
         ttlMs: (kind === 'fpv' || kind === 'uav' || kind === 'ambush') ? zoneTtlMs : null
@@ -1896,6 +2013,7 @@
     LIVE_FPV_TTL_MS,
     AMBUSH_TTL_MS,
     MISSILE_TTL_MS,
+    BARE_VYSHKA_PLACE_ID,
     threatTypeOf: function (text, post, db) {
       if (isDashClearText(text)) return 'all_clear';
       return threatTypeOf(normalizeText(text), post || {}, db);

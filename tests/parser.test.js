@@ -1069,7 +1069,8 @@ describe('history merge, daily summary and replay', () => {
       stored.fetchedAt = body.fetchedAt;
       return { ok: true, status: 200, json: async () => ({}) };
     };
-    const maxFetch = async () => ({ ok: true, status: 200, text: async () => fixtureHtml });
+    const freshHtml = fixtureHtml.replace(/2026-12-2[78]/g, '2026-12-31');
+    const maxFetch = async () => ({ ok: true, status: 200, text: async () => freshHtml });
     const context = { token: { access_token: 'test-iam-token' } };
 
     const first = await proxy.syncHistory(context, { fetchImpl: maxFetch, storageFetchImpl: storageFetch });
@@ -2124,6 +2125,181 @@ describe('FPV уничтожена and other down words are all-clear', () => {
       assert.notEqual(kind, 'fpv', word);
       assert.notEqual(kind, 'all_clear', word);
       assert.notEqual(kind, 'all_clear_local', word);
+    });
+  });
+});
+
+describe('new landmarks, all cases and FPV continuation', () => {
+  function idsOf(text) {
+    return parser.matchPlaces(text, places).map((p) => p.id);
+  }
+
+  it('matches each new landmark in several Russian cases', () => {
+    [
+      ['квартал', 'kvartal'], ['квартала', 'kvartal'], ['квартале', 'kvartal'], ['кварталу', 'kvartal'], ['кварталом', 'kvartal'],
+      ['ледовый', 'ledovyy'], ['ледового', 'ledovyy'], ['ледовом', 'ledovyy'], ['ледовая арена', 'ledovyy'], ['ледовой арене', 'ledovyy'],
+      ['ледовый дворец', 'ledovyy'], ['ледового дворца', 'ledovyy'],
+      ['ДК', 'dk'], ['дк', 'dk'], ['дом культуры', 'dk'], ['дома культуры', 'dk'], ['доме культуры', 'dk'], ['домом культуры', 'dk'],
+      ['ЦРБ', 'crb'], ['црб', 'crb'], ['больница', 'crb'], ['больницы', 'crb'], ['больнице', 'crb'], ['больницу', 'crb'], ['больницей', 'crb'],
+      ['школа 2', 'school-2'], ['2 школы', 'school-2'], ['школе 2', 'school-2'], ['вторая школа', 'school-2'], ['второй школе', 'school-2'],
+      ['школа №2', 'school-2'], ['сош 2', 'school-2'], ['2-я школа', 'school-2'],
+      ['школа 3', 'school-3'], ['3 школе', 'school-3'], ['третья школа', 'school-3'], ['третьей школы', 'school-3'],
+      ['школа № 3', 'school-3'], ['сош №3', 'school-3'], ['3-я школа', 'school-3'],
+      ['светофор', 'vyshki-svetofor'], ['светофора', 'vyshki-svetofor'], ['светофоре', 'vyshki-svetofor'], ['светофотом', 'vyshki-svetofor'],
+      ['вышка', 'vyshki-svetofor'], ['вышки', 'vyshki-svetofor'], ['вышек', 'vyshki-svetofor'], ['вышке', 'vyshki-svetofor'], ['вышку', 'vyshki-svetofor']
+    ].forEach(([text, id]) => {
+      assert.ok(idsOf(text).includes(id), text + ' => ' + idsOf(text).join(','));
+    });
+
+    const kvartal = places.places.find((p) => p.id === 'kvartal');
+    const ledovyy = places.places.find((p) => p.id === 'ledovyy');
+    const dk = places.places.find((p) => p.id === 'dk');
+    const crb = places.places.find((p) => p.id === 'crb');
+    const school2 = places.places.find((p) => p.id === 'school-2');
+    const school3 = places.places.find((p) => p.id === 'school-3');
+    const towers = places.places.find((p) => p.id === 'vyshki-svetofor');
+    assert.equal(kvartal.lat, 52.387202);
+    assert.equal(ledovyy.lon, 32.164848);
+    assert.equal(dk.lat, 52.378901);
+    assert.equal(crb.lon, 32.209350);
+    assert.equal(school2.lat, 52.3752492);
+    assert.equal(school3.lon, 32.2000287);
+    assert.equal(towers.lat, 52.392550);
+    assert.equal(places.places.find((p) => p.id === 'stadium').name, 'Стадион');
+    assert.equal(parser.BARE_VYSHKA_PLACE_ID, 'vyshki-svetofor');
+  });
+
+  it('matches school 1/2/3 with number before or after and ordinals', () => {
+    [
+      '1 школа', '1 школы', '1 школе', '1 школу', '1 школой',
+      '1-я школы', '1я школы', '1-ой школы', '1й школы',
+      'школа №1', 'школа № 1', 'школа номер 1',
+      'первая школа', 'первой школы', 'первую школу', 'сош 1',
+      'в районе 1 школы'
+    ].forEach((text) => assert.ok(idsOf(text).includes('school-1'), text));
+    [
+      '2 школа', '2 школы', 'школа 2', 'вторая школа', 'второй школе', 'сош 2'
+    ].forEach((text) => assert.ok(idsOf(text).includes('school-2'), text));
+    [
+      '3 школа', 'школу 3', 'третья школа', 'третью школу', 'сош 3'
+    ].forEach((text) => assert.ok(idsOf(text).includes('school-3'), text));
+    assert.equal(idsOf('школа').includes('school-1'), false);
+  });
+
+  it('maps the live landmark posts and the Dokhnovy typo', () => {
+    assert.ok(idsOf('в стор Квартала Стоп Движение').includes('kvartal'));
+    assert.ok(idsOf('фпв за светофотом в районе вышки').includes('vyshki-svetofor'));
+    assert.ok(idsOf('фпв в районе вышек').includes('vyshki-svetofor'));
+    assert.ok(idsOf('в районе 1 школы').includes('school-1'));
+    assert.ok(idsOf('ФПВ со ст Ропска на вдохновы').includes('dokhnovy'));
+    ['дохновы', 'дохнов', 'дохновах', 'дохновам', 'дохновами', 'вдохновы', 'вдохновах', 'вдохновам'].forEach((text) => {
+      assert.ok(idsOf(text).includes('dokhnovy'), text);
+    });
+
+    const kvartal = parseOne('в стор Квартала Стоп Движение');
+    assert.equal(kvartal.feedItems[0].kind, 'fpv');
+    assert.equal(kvartal.feedItems[0].placeId, 'kvartal');
+
+    const towers = parseOne('фпв за светофотом в районе вышки');
+    assert.equal(towers.feedItems[0].placeId, 'vyshki-svetofor');
+    const vyshek = parseOne('фпв в районе вышек');
+    assert.equal(vyshek.feedItems[0].placeId, 'vyshki-svetofor');
+
+    const dokh = parseOne('ФПВ со ст Ропска на вдохновы');
+    assert.ok(String(dokh.feedItems[0].placeId).includes('dokhnovy') || dokh.feedItems[0].placeId === 'stary-ropsk' || /дохнов/i.test(dokh.feedItems[0].place));
+  });
+
+  it('keeps stadium forms on the stadium and bare tower words on the traffic-light point', () => {
+    assert.ok(idsOf('стадион').includes('stadium'));
+    assert.ok(idsOf('стадионе').includes('stadium'));
+    assert.ok(idsOf('вышка на стадионе').includes('stadium'));
+    assert.equal(idsOf('вышка на стадионе').includes('vyshki-svetofor'), false);
+    assert.equal(idsOf('вышка').includes('stadium'), false);
+    assert.equal(idsOf('Вышков').includes('vyshki-svetofor'), false);
+    assert.equal(idsOf('Вышков').includes('stadium'), false);
+
+    const cleared = parser.parsePosts([
+      { id: 'tw1', text: 'фпв в районе вышек', createdAt: '2026-12-31T10:00:00.000Z' },
+      { id: 'tw2', text: 'отработал по вышке', createdAt: '2026-12-31T10:02:00.000Z' }
+    ], places);
+    assert.equal(cleared.feedItems[0].kind, 'strike');
+    assert.equal(cleared.active.some((z) => z.placeId === 'vyshki-svetofor'), false);
+  });
+
+  it('does not treat DK as a substring of other words', () => {
+    ['садка', 'лодка', 'подкладка', 'редко', 'сладкий'].forEach((text) => {
+      assert.equal(idsOf(text).includes('dk'), false, text);
+    });
+    assert.ok(idsOf('у ДК').includes('dk'));
+  });
+
+  it('treats a place-only follow-up as the same red FPV during an active episode', () => {
+    const outside = parser.parsePosts([
+      { id: 'c0', text: 'в районе 1 школы', createdAt: '2026-12-31T10:00:00.000Z' }
+    ], places, { now: '2026-12-31T10:01:00.000Z' });
+    assert.equal(outside.feedItems[0].kind, 'info');
+    assert.equal(outside.feedItems[0].feedOnly, true);
+
+    const during = parser.parsePosts([
+      { id: 'c1', text: 'ФПВ в стор Климово Стоп Движение', createdAt: '2026-12-31T10:00:00.000Z' },
+      { id: 'c2', text: 'в районе 1 школы', createdAt: '2026-12-31T10:02:00.000Z' },
+      { id: 'c3', text: 'в стор Квартала', createdAt: '2026-12-31T10:03:00.000Z' },
+      { id: 'c4', text: 'у ДК', createdAt: '2026-12-31T10:04:00.000Z' },
+      { id: 'c5', text: 'над ЦРБ', createdAt: '2026-12-31T10:05:00.000Z' },
+      { id: 'c6', text: 'за светофором', createdAt: '2026-12-31T10:06:00.000Z' },
+      { id: 'c7', text: 'Сачковичи', createdAt: '2026-12-31T10:07:00.000Z' }
+    ], places, { now: '2026-12-31T10:08:00.000Z' });
+    ['c2', 'c3', 'c4', 'c5', 'c6', 'c7'].forEach((id) => {
+      const item = during.feedItems.find((row) => row.id === id);
+      assert.equal(item.kind, 'fpv', id);
+      assert.equal(item.level, 'high', id);
+      assert.equal(item.feedOnly, false, id);
+    });
+    assert.equal(during.feedItems.find((row) => row.id === 'c2').placeId, 'school-1');
+    assert.equal(during.feedItems.find((row) => row.id === 'c3').placeId, 'kvartal');
+    assert.equal(during.active.some((z) => z.placeId === 'school-1' && z.level === 'high'), true);
+
+    const afterClear = parser.parsePosts([
+      { id: 'c8', text: 'ФПВ в Климово', createdAt: '2026-12-31T10:00:00.000Z' },
+      { id: 'c9', text: 'Отбой', createdAt: '2026-12-31T10:01:00.000Z' },
+      { id: 'c10', text: 'в районе стадиона', createdAt: '2026-12-31T10:02:00.000Z' }
+    ], places, { now: '2026-12-31T10:03:00.000Z' });
+    assert.equal(afterClear.feedItems[0].kind, 'info');
+
+    const expired = parser.parsePosts([
+      { id: 'c11', text: 'ФПВ в Климово', createdAt: '2026-12-31T10:00:00.000Z' },
+      { id: 'c12', text: 'в районе стадиона', createdAt: '2026-12-31T11:01:00.000Z' }
+    ], places, { now: '2026-12-31T11:01:00.000Z' });
+    assert.equal(expired.feedItems[0].kind, 'info');
+
+    const siren = parser.parsePosts([
+      { id: 'c13', text: 'ФПВ в Чернооково', createdAt: '2026-12-31T10:00:00.000Z' },
+      { id: 'c14', text: 'Чернооково - Истопки включена сирена', createdAt: '2026-12-31T10:02:00.000Z' }
+    ], places, { now: '2026-12-31T10:03:00.000Z' });
+    assert.equal(siren.feedItems[0].kind, 'info');
+  });
+
+  it('reports how калинина currently parses and does not map it to Калининский', () => {
+    const text = 'В центр н. ропска пошёл от калинина';
+    assert.equal(idsOf(text).includes('kalininskiy'), false);
+    assert.ok(idsOf(text).includes('novy-ropsk'));
+    const state = parseOne(text);
+    assert.equal(state.feedItems[0].kind, 'info');
+    assert.equal(state.feedItems[0].placeId, 'novy-ropsk');
+  });
+
+  it('matches existing settlements in extra case forms, ё/е and hyphen variants', () => {
+    [
+      ['Сачковичами', 'sachkovichi'], ['в Климове', 'klimovo'], ['к Климову', 'klimovo'],
+      ['Новому Ропску', 'novy-ropsk'], ['Старым Ропском', 'stary-ropsk'],
+      ['Чуровичам', 'churovichi'], ['Фоевичами', 'foevichi'],
+      ['лакомой будой', 'lakomaya-buda'], ['сытую буду', 'sytaya-buda'],
+      ['Рудня Цата', 'rudnya-tsata'], ['Рудня-Цата', 'rudnya-tsata'],
+      ['Соловьевке', 'solovyovka'], ['Соловьёвке', 'solovyovka'],
+      ['Могилёвцах', 'mogilevtsy'], ['Могилевцах', 'mogilevtsy'],
+      ['н. ропск', 'novy-ropsk'], ['н ропск', 'novy-ropsk']
+    ].forEach(([text, id]) => {
+      assert.ok(idsOf(text).includes(id), text + ' => ' + idsOf(text).join(','));
     });
   });
 });
