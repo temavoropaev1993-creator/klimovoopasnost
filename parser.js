@@ -565,7 +565,10 @@
     частотах: 1, районах: 1, области: 1, стор: 1, тоже: 1, также: 1, фиксируется: 1, еще: 1,
     уже: 1, пока: 1, всем: 1, спасибо: 1, ребят: 1, ребята: 1, народ: 1, люди: 1, будьте: 1,
     осторожны: 1, осторожно: 1, уйдите: 1, улиц: 1, уйти: 1, без: 1, нет: 1, над: 1, для: 1,
-    или: 1, если: 1, это: 1, как: 1, кто: 1, что: 1, где: 1, там: 1, тут: 1, все: 1, еще: 1
+    или: 1, если: 1, это: 1, как: 1, кто: 1, что: 1, где: 1, там: 1, тут: 1, все: 1, еще: 1,
+    ограничить: 1, ограничьте: 1, ограничение: 1, передвижение: 1, передвижения: 1, передвигаться: 1,
+    воздержаться: 1, воздержитесь: 1, трасса: 1, трассе: 1, трассу: 1, дорога: 1, дороге: 1, дорогу: 1,
+    направление: 1, направлении: 1, повернул: 1, повернула: 1, повернули: 1, ушел: 1, ушла: 1, ушли: 1
   };
 
   function tokenizeNorm(textNorm) {
@@ -666,7 +669,7 @@
   }
 
   function hasNamedTarget(textNorm, db) {
-    if (/(климово|сачкович|чернооков|ченооков|ропск|чурович|брахлов|сушан|любечан|юркович|хоромн|кириллов|истопк|могилев|плавн|солов|буда|куршанов|митьков|рудня|забрам|фоевич|шумилов|новозыбк|райпо|стадион|мираторг|октябрьск|школа|вокзал|военн|квартал|ледов|больниц|светофор|светофот|дохнов|вдохнов)/.test(textNorm)) {
+    if (/(климово|сачкович|чернооков|ченооков|ропск|чурович|брахлов|сушан|любечан|юркович|хоромн|кириллов|истопк|могилев|плавн|солов|буда|куршанов|митьков|рудня|забрам|фоевич|шумилов|новозыбк|мамай|райпо|стадион|мираторг|октябрьск|школа|вокзал|военн|квартал|ледов|больниц|светофор|светофот|дохнов|вдохнов)/.test(textNorm)) {
       return true;
     }
     if (/(?:^|[^а-я0-9])выш(?:ка|ки|ек|ке|ку|кой)(?:$|[^а-я0-9])/.test(textNorm)) return true;
@@ -709,8 +712,16 @@
     return hasStrikeWord(textNorm);
   }
 
+  function isRestrictMovement(textNorm) {
+    const hay = String(textNorm || '');
+    if (/огранич[а-я]*\s+(?:от\s+)?(?:передвижен|движен)/.test(hay)) return true;
+    if (/воздерж[а-я]*\s+от\s+передвижен/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])не\s+передвига/.test(hay)) return true;
+    return false;
+  }
+
   function isStopWheels(textNorm) {
-    return /стоп\s*(колес|движен)/.test(textNorm);
+    return /стоп\s*(колес|движен)/.test(textNorm) || isRestrictMovement(textNorm);
   }
 
   function isZhdun(textNorm) {
@@ -770,7 +781,8 @@
     if (!hay) return false;
     if (hasFpvWord(hay) || /fpv/.test(hay) || /бпла/.test(hay) || /дартс/.test(hay)) return true;
     if (/(?:^|[^а-я0-9])дрон/.test(hay)) return true;
-    if (isZhdun(hay) || isStopWheels(hay) || /уйти с улиц/.test(hay)) return true;
+    if (isZhdun(hay) || isStopWheels(hay) || isRestrictMovement(hay) || /уйти с улиц/.test(hay)) return true;
+    if (hasRoadWords(hay) && /внимание/.test(hay)) return true;
     if (isMissileText(hay) || /сирен/.test(hay)) return true;
     if (hasOtboy(hay) || hasCalmWord(hay) || hasNoFixationPhrase(hay) || isCorrection(hay)) return true;
     if (isStrikeClear(hay) || isFpvRedClear(hay)) return true;
@@ -980,6 +992,7 @@
     const targets = namedMapTargets(matched);
     const zhdun = isZhdun(hay);
     const stopWheels = isStopWheels(hay);
+    const restrictMove = isRestrictMovement(hay);
     const possible = isPossible(hay);
     const confirmedFpv = isConfirmedFpv(hay);
     const flyingFpv = hasFpvWord(hay) && /(идет|летит|кружит|пропало|в районе|по |на подходе)/.test(hay);
@@ -1055,7 +1068,7 @@
       }
     } else if ((stopWheels || possible) && !(confirmedFpv && stopWheels && !possible)) {
       const medium = 'medium';
-      if (explicitRoad && pairRoad && (twoSettlements || hasHyphenatedRoadName(original) || hasRoadWords(hay))) {
+      if (!restrictMove && explicitRoad && pairRoad && (twoSettlements || hasHyphenatedRoadName(original) || hasRoadWords(hay))) {
         usedRoad = pairRoad;
         highlight = 'fpv_road';
         zones = [zoneFromRoad(pairRoad, 'fpv_road', medium)];
@@ -1076,6 +1089,16 @@
             const road = resolveStopRoad(ordered[i], ordered[i + 1], db);
             if (road) zones.push(zoneFromStopRoad(road, medium));
           }
+        } else if (restrictMove && pairRoad && (explicitRoad || twoSettlements)) {
+          usedRoad = pairRoad;
+          zones.push(zoneFromStopRoad({
+            id: pairRoad.id,
+            name: pairRoad.name,
+            path: pairRoad.path,
+            from: pairRoad.from,
+            to: pairRoad.to,
+            fallback: false
+          }, medium));
         }
       }
     } else if (confirmedFpv && stopWheels) {
@@ -1376,15 +1399,102 @@
     return leftover.length === 0;
   }
 
+  function hasEpisodeDirectionCue(textNorm, original, db) {
+    const hay = String(textNorm || '');
+    if (!hay) return false;
+    if (/(?:^|[^а-я0-9])на\s+[а-я0-9][а-я0-9\- ]{1,40}\s+направлени/.test(hay)) return true;
+    if (/направлени[а-я]*\s+(?:на\s+)?[а-я0-9]/.test(hay)) return true;
+    if (/повернул(?:а|и)?\s+на\s+/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])(?:идет|ушел|ушла|ушли)\s+на\s+/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])в\s+сторону\s+/.test(hay)) return true;
+    if (hasHyphenatedRoadName(original || hay)) {
+      const settlements = settlementMatches(matchPlaces(original || hay, db));
+      if (settlements.length >= 2) return true;
+    }
+    return false;
+  }
+
+  function episodeDirectedFlight(text, db) {
+    const original = String(text || '');
+    const hay = normalizeText(original);
+    const matched = matchPlaces(original, db);
+    const settlements = settlementMatches(matched);
+    const base = directedFlight(original, db);
+    let origin = base.origin;
+    let dest = base.dest;
+
+    if (!dest) {
+      const turned = firstSettlementAfter(hay, /(?:повернул(?:а|и)?|идет|ушел|ушла|ушли)\s+на\s+/, settlements);
+      dest = turned ? turned.place : dest;
+    }
+    if (!dest) {
+      const toward = hay.match(/(?:^|[^а-я0-9])на\s+([а-я0-9\- ]{3,40}?)\s+направлени/);
+      if (toward) dest = earliestSettlementInFragment(toward[1], settlements);
+    }
+    if (!dest) {
+      const headed = firstSettlementAfter(hay, /(?:^|[^а-я0-9])на\s+/, settlements);
+      if (headed && /направлени|повернул|идет|ушел|ушла|сторон/.test(hay)) dest = headed.place;
+    }
+    if ((!origin || !dest) && hasHyphenatedRoadName(original) && settlements.length >= 2) {
+      const ordered = settlementsInWrittenOrder(original, settlements, db);
+      origin = origin || ordered[0] || null;
+      dest = dest || ordered.find((place) => !origin || place.id !== origin.id) || null;
+    }
+    if (origin && dest && origin.id === dest.id) dest = null;
+    return {
+      origin: origin,
+      dest: dest,
+      originOnly: !!(origin && !dest),
+      destOnly: !!(!origin && dest),
+      pair: !!(origin && dest && origin.id !== dest.id)
+    };
+  }
+
+  function applyEpisodeDirectionZones(loc, flight) {
+    if (!loc || !flight) return loc;
+    loc.flight = flight;
+    loc.highlight = 'threat_circle';
+    loc.road = null;
+    if (flight.pair) {
+      loc.zones = [
+        zoneFromPlace(flight.origin, 'threat_circle', settlementRadius(flight.origin), 'high'),
+        zoneFromPlace(flight.dest, 'threat_circle', settlementRadius(flight.dest), 'medium')
+      ];
+      loc.place = {
+        id: flight.origin.id + ',' + flight.dest.id,
+        name: flight.origin.name + ', ' + flight.dest.name,
+        lat: flight.origin.lat,
+        lon: flight.origin.lon,
+        kind: 'settlement'
+      };
+      return loc;
+    }
+    if (flight.destOnly && flight.dest) {
+      loc.zones = [
+        zoneFromPlace(flight.dest, 'threat_circle', settlementRadius(flight.dest), 'medium')
+      ];
+      loc.place = flight.dest;
+      return loc;
+    }
+    loc.highlight = 'threat_circle';
+    (loc.zones || []).forEach((zone) => {
+      zone.level = 'high';
+      zone.highlight = 'threat_circle';
+    });
+    return loc;
+  }
+
   function isFpvContinuationMessage(textNorm, db, original) {
     const hay = String(textNorm || '');
     if (!hay) return false;
     if (isInfoServiceNotice(original || hay, hay)) return false;
     if (hasFpvWord(hay) || /бпла/.test(hay)) return false;
     if (isMissileText(hay) || hasOtboy(hay) || hasCalmWord(hay) || hasNoFixationPhrase(hay)) return false;
+    if (/сирен/.test(hay)) return false;
     if (isStrikeClear(hay) || isFpvRedClear(hay) || isCorrection(hay) || isZhdun(hay)) return false;
     const named = matchPlaces(hay, db).some((place) => place && place.id && place.id !== 'gg');
     if (!named) return false;
+    if (hasEpisodeDirectionCue(hay, original || hay, db)) return true;
     if (hasFpvContinuationCue(hay)) return true;
     return isBarePlaceContinuation(hay, db);
   }
@@ -1545,11 +1655,7 @@
       }
       const loc = pickLocation(text, db, kind === 'ambush' ? 'ambush' : kind);
       if (continuation) {
-        loc.highlight = 'threat_circle';
-        (loc.zones || []).forEach((zone) => {
-          zone.level = 'high';
-          zone.highlight = 'threat_circle';
-        });
+        applyEpisodeDirectionZones(loc, episodeDirectedFlight(text, db));
       }
       const createdAt = post && post.createdAt ? post.createdAt : '';
       const link = (post && post.link) || (post && post.forward && post.forward.postLink) || '';
@@ -1765,6 +1871,10 @@
         lastClearAt = createdAt;
         lastCorrectionTarget = null;
       } else if (kind === 'all_clear') {
+        if (hasDestroyedWord(textNorm) || /(?:^|[^а-я0-9])сбит/.test(textNorm)) {
+          item.originalText = text;
+          item.text = 'Отбой';
+        }
         clearAll(eventAt);
         const clearedIds = new Set(clearedNow.map((zone) => zonePostId(zone)));
         const names = [];
