@@ -2129,15 +2129,18 @@
       recomputeOverallStatus();
       loadPlacesDb().then(async () => {
         await loadStopRoads();
-        const parsed = KlimovoParser.parsePosts([{
-          id: 'preview-1',
-          text: String(text || ''),
-          createdAt: new Date().toISOString()
-        }], placesDb);
+        const texts = String(text || '').split('||').map((part) => part.trim()).filter(Boolean);
+        const now = Date.now();
+        const parsed = KlimovoParser.parsePosts(texts.map((item, idx) => ({
+          id: 'preview-' + (idx + 1),
+          text: item,
+          createdAt: new Date(now - (texts.length - idx) * 1000).toISOString()
+        })), placesDb);
         await resolveFallbackStopRoads(parsed);
         applyLiveState({ fetchedAt: new Date().toISOString(), posts: [] }, parsed, { announceNew: false });
         const zone = (parsed.active || [])[0];
-        if (zone) focusDemoAlert(liveAlertFromZone(zone));
+        if (texts.length > 1) fitDemoBounds(0);
+        else if (zone) focusDemoAlert(liveAlertFromZone(zone));
         else fitDemoBounds(0);
       });
     }
