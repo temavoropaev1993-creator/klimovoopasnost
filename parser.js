@@ -783,6 +783,7 @@
     if (/(?:^|[^а-я0-9])дрон/.test(hay)) return true;
     if (isZhdun(hay) || isStopWheels(hay) || isRestrictMovement(hay) || /уйти с улиц/.test(hay)) return true;
     if (hasRoadWords(hay) && /внимание/.test(hay)) return true;
+    if (/мама(?:й|я|ю|ем|е)/.test(hay) && /(?:ушел|ушла|ушли|повернул|идет|сторон|направлен)/.test(hay)) return true;
     if (isMissileText(hay) || /сирен/.test(hay)) return true;
     if (hasOtboy(hay) || hasCalmWord(hay) || hasNoFixationPhrase(hay) || isCorrection(hay)) return true;
     if (isStrikeClear(hay) || isFpvRedClear(hay)) return true;
@@ -834,6 +835,7 @@
     if (isDirectedIncoming(textNorm) && (hasNamedTarget(textNorm, db) || incomingPlaceHint(textNorm))) return 'fpv';
     const flight = directedFlight(textNorm, db);
     if (flight.pair || flight.originOnly || flight.destOnly) return 'fpv';
+    if (isMamayDirection(originalPostText(textNorm, post), db)) return 'fpv';
     return 'info';
   }
 
@@ -1101,6 +1103,17 @@
           }, medium));
         }
       }
+    } else if ((kind === 'fpv' || kind === 'uav') && isMamayDirection(original, db) && !zhdun && !stopWheels && !possible) {
+      const mamay = placeRecord('mamay', db);
+      const mamayRoad = klimovoMamayRoad(db);
+      highlight = 'threat_circle';
+      place = mamay;
+      usedRoad = mamayRoad;
+      zones = [];
+      if (mamay) {
+        zones.push(zoneFromPlace(mamay, 'threat_circle', settlementRadius(mamay), 'medium'));
+      }
+      if (mamayRoad) zones.push(zoneFromStopRoad(mamayRoad, 'medium'));
     } else if (confirmedFpv && stopWheels) {
       let confirmed = landmarks[0] || null;
       if (!confirmed && /(в сторону|направлени)/.test(hay)) confirmed = destinationSettlement();
@@ -1450,6 +1463,55 @@
     };
   }
 
+  function hasMamayDirectionCue(textNorm) {
+    const hay = String(textNorm || '');
+    if (!hay) return false;
+    if (/(?:^|[^а-я0-9])(?:ушел|ушла|ушли|повернул(?:а|и)?|идет)\s+на\s+/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])в\s+сторону\s+/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])на\s+[а-я0-9][а-я0-9\- ]{1,40}\s+направлени/.test(hay)) return true;
+    if (/направлени[а-я]*\s+(?:на\s+)?мама/.test(hay)) return true;
+    return false;
+  }
+
+  function isMamayDirection(text, db) {
+    const original = String(text || '');
+    const hay = normalizeText(original);
+    if (!hasMamayDirectionCue(hay)) return false;
+    const matched = matchPlaces(original, db);
+    if (!matched.some((place) => place && place.id === 'mamay')) return false;
+    const flight = episodeDirectedFlight(original, db);
+    if (flight.dest && flight.dest.id === 'mamay') return true;
+    const settlements = settlementMatches(matched);
+    return settlements.length === 1 && settlements[0].id === 'mamay';
+  }
+
+  function klimovoMamayRoad(db) {
+    const klimovo = placeRecord('klimovo', db);
+    const mamay = placeRecord('mamay', db);
+    return resolveStopRoad(klimovo, mamay, db);
+  }
+
+  function applyMamayDirectionZones(loc, db) {
+    const mamay = placeRecord('mamay', db);
+    if (!loc || !mamay) return loc;
+    const road = klimovoMamayRoad(db);
+    loc.highlight = 'threat_circle';
+    loc.place = mamay;
+    loc.flight = Object.assign({}, loc.flight || {}, {
+      dest: mamay,
+      destOnly: !(loc.flight && loc.flight.origin),
+      pair: !!(loc.flight && loc.flight.origin && loc.flight.origin.id !== mamay.id)
+    });
+    loc.zones = [
+      zoneFromPlace(mamay, 'threat_circle', settlementRadius(mamay), 'medium')
+    ];
+    if (road) {
+      loc.road = road;
+      loc.zones.push(zoneFromStopRoad(road, 'medium'));
+    }
+    return loc;
+  }
+
   function applyEpisodeDirectionZones(loc, flight) {
     if (!loc || !flight) return loc;
     loc.flight = flight;
@@ -1656,6 +1718,9 @@
       const loc = pickLocation(text, db, kind === 'ambush' ? 'ambush' : kind);
       if (continuation) {
         applyEpisodeDirectionZones(loc, episodeDirectedFlight(text, db));
+      }
+      if ((kind === 'fpv' || kind === 'uav') && isMamayDirection(text, db)) {
+        applyMamayDirectionZones(loc, db);
       }
       const createdAt = post && post.createdAt ? post.createdAt : '';
       const link = (post && post.link) || (post && post.forward && post.forward.postLink) || '';

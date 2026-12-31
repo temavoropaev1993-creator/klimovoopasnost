@@ -2532,4 +2532,43 @@ describe('31 Dec episode, Mamay road and restrict-movement phrases', () => {
     assert.equal(cleared.activeRoads.length, 0);
     assert.equal(cleared.activeZones.length, 0);
   });
+
+  it('paints Mamay and the Klimovo–Mamay road yellow when the drone heads to Mamay', () => {
+    const phrases = [
+      'ушёл на Мамай',
+      'ушел на Мамай',
+      'повернул на Мамай',
+      'в сторону Мамая',
+      'на Мамай направление',
+      'идёт на Мамай',
+      'идет на Мамай'
+    ];
+
+    function assertMamayRoad(state, id) {
+      const item = id ? state.feedItems.find((row) => row.id === id) : state.feedItems[0];
+      assert.equal(item.kind, 'fpv', item.text);
+      assert.equal(state.activeZones.some((z) => z.placeId === 'mamay' && z.level === 'medium'), true, item.text);
+      assert.equal(state.activeRoads.some((z) => z.level === 'medium' && (z.roadId === 'klimovo-mamay' || z.roadId === 'stop-klimovo-mamay' || (z.roadFrom === 'klimovo' && z.roadTo === 'mamay') || (z.roadFrom === 'mamay' && z.roadTo === 'klimovo'))), true, item.text);
+      assert.equal(state.activeRoads.some((z) => z.roadFallback), false, item.text);
+    }
+
+    phrases.forEach((text, idx) => {
+      const outside = parser.parsePosts([
+        { id: 'm-out-' + idx, text, createdAt: '2026-12-31T10:20:00.000Z' }
+      ], places, { now: '2026-12-31T10:21:00.000Z' });
+      assert.equal(parser.threatTypeOf(text, { text }, places), 'fpv', text);
+      assertMamayRoad(outside, 'm-out-' + idx);
+
+      const during = parser.parsePosts([
+        { id: 'm-fpv-' + idx, text: 'ФПВ в Климово', createdAt: '2026-12-31T10:00:00.000Z' },
+        { id: 'm-dir-' + idx, text, createdAt: '2026-12-31T10:20:00.000Z' }
+      ], places, { now: '2026-12-31T10:21:00.000Z' });
+      assertMamayRoad(during, 'm-dir-' + idx);
+    });
+
+    const other = parser.parsePosts([
+      { id: 'kh-out', text: 'на Хохловку направление', createdAt: '2026-12-31T10:20:00.000Z' }
+    ], places, { now: '2026-12-31T10:21:00.000Z' });
+    assert.equal(other.feedItems[0].kind, 'info');
+  });
 });
