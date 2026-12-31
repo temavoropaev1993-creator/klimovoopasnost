@@ -2421,3 +2421,154 @@ describe('service notices stay informational', () => {
     assert.equal(!!outside.feedItems[0].infoNotice, false);
   });
 });
+
+describe('31 Dec episode, Mamay road and restrict-movement phrases', () => {
+  const TODAY_SEQUENCE = [
+    { id: '117880328043827040', createdAt: '2026-12-31T09:57:40.239Z', text: 'Внимание дартс в направлении могилевцы лобановка' },
+    { id: '117880343341266110', createdAt: '2026-12-31T10:01:33.659Z', text: 'На Хохловку направление' },
+    { id: '117880354512784240', createdAt: '2026-12-31T10:04:24.123Z', text: 'Трасса климово-мамай внимание! Ограничить передвижение!' },
+    { id: '117880360125663230', createdAt: '2026-12-31T10:05:49.769Z', text: 'Повернул на сытую буду!' },
+    { id: '117880371479774050', createdAt: '2026-12-31T10:08:43.019Z', text: 'Великогайский-побожеевка' },
+    { id: '117880373069707140', createdAt: '2026-12-31T10:09:07.279Z', text: 'Отбой, сбит' }
+  ];
+
+  function idsOf(text) {
+    return parser.matchPlaces(text, places).map((p) => p.id);
+  }
+
+  function parseUntil(count, now) {
+    return parser.parsePosts(TODAY_SEQUENCE.slice(0, count), places, { now: now });
+  }
+
+  it('matches Mamay in Russian cases and hyphenated Klimovo-Mamay forms', () => {
+    [
+      'мамай', 'Мамай', 'мамая', 'мамаю', 'мамаем', 'мамае',
+      'посёлок Мамай', 'поселок мамай',
+      'климово-мамай', 'Климово-Мамай', 'климово — мамай', 'трасса климово-мамай'
+    ].forEach((text) => {
+      assert.ok(idsOf(text).includes('mamay'), text + ' => ' + idsOf(text).join(','));
+    });
+    const mamay = places.places.find((p) => p.id === 'mamay');
+    assert.equal(mamay.lat, 52.50891);
+    assert.equal(mamay.lon, 31.9985839);
+    const road = places.roads.find((r) => r.id === 'klimovo-mamay');
+    assert.ok(road);
+    assert.equal(road.from, 'klimovo');
+    assert.equal(road.to, 'mamay');
+    assert.ok(road.path.length >= 2);
+  });
+
+  it('treats restrict-movement phrases like stop wheels and keeps service notices as info', () => {
+    [
+      'Климово ограничить передвижение',
+      'Климово ограничить движение',
+      'Климово ограничьте передвижение',
+      'Климово воздержаться от передвижения',
+      'Климово не передвигаться'
+    ].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, { text }, places), 'fpv', text);
+      assert.equal(parser.isInfoServiceNotice(text), false, text);
+      const state = parser.parsePosts([{ id: 'r1', text, createdAt: '2026-12-31T10:04:00.000Z' }], places, { now: '2026-12-31T10:05:00.000Z' });
+      assert.equal(state.feedItems[0].kind, 'fpv', text);
+      assert.equal(state.activeZones.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true, text);
+    });
+
+    const mixedNotice = 'Уважаемые жители! Трасса климово-мамай внимание! Ограничить передвижение!';
+    assert.equal(parser.isInfoServiceNotice(mixedNotice), false);
+    assert.equal(parser.threatTypeOf(mixedNotice, { text: mixedNotice }, places), 'fpv');
+
+    const gors = 'Уважаемые жители р.п. Климово! В связи с неотложными работами Горсетей будет отключение электроэнергии.';
+    assert.equal(parser.isInfoServiceNotice(gors), true);
+    assert.equal(parser.threatTypeOf(gors, { text: gors }, places), 'info');
+  });
+
+  it('replays the 31 Dec morning sequence with episode directions and the Mamay road', () => {
+    const first = parseUntil(1, '2026-12-31T09:58:00.000Z');
+    assert.equal(first.feedItems[0].kind, 'fpv');
+    assert.equal(first.active.some((z) => z.placeId === 'mogilevtsy'), true);
+    assert.equal(first.active.some((z) => z.placeId === 'lobanovka'), true);
+
+    const outside = parser.parsePosts([
+      { id: 'out-dir', text: 'На Хохловку направление', createdAt: '2026-12-31T10:01:33.659Z' }
+    ], places, { now: '2026-12-31T10:02:00.000Z' });
+    assert.equal(outside.feedItems[0].kind, 'info');
+    assert.equal(outside.feedItems[0].feedOnly, true);
+
+    const second = parseUntil(2, '2026-12-31T10:02:00.000Z');
+    const khokhl = second.feedItems.find((item) => item.id === '117880343341266110');
+    assert.equal(khokhl.kind, 'fpv');
+    assert.equal(second.active.some((z) => z.placeId === 'khokhlovka' && z.level === 'medium'), true);
+
+    const third = parseUntil(3, '2026-12-31T10:05:00.000Z');
+    const roadCard = third.feedItems.find((item) => item.id === '117880354512784240');
+    assert.equal(roadCard.kind, 'fpv');
+    assert.equal(third.activeZones.some((z) => z.placeId === 'klimovo' && z.level === 'medium'), true);
+    assert.equal(third.activeZones.some((z) => z.placeId === 'mamay' && z.level === 'medium'), true);
+    assert.ok(idsOf('трасса климово-мамай').includes('klimovo'));
+    assert.ok(idsOf('трасса климово-мамай').includes('mamay'));
+    assert.equal(third.activeRoads.some((z) => z.roadId === 'klimovo-mamay' || z.roadId === 'stop-klimovo-mamay' || (z.roadFrom === 'klimovo' && z.roadTo === 'mamay') || (z.roadFrom === 'mamay' && z.roadTo === 'klimovo')), true);
+    assert.ok(third.activeRoads[0].roadPath.length >= 2);
+    assert.equal(third.activeRoads.some((z) => z.roadFallback), false);
+
+    const fourth = parseUntil(4, '2026-12-31T10:06:00.000Z');
+    const turned = fourth.feedItems.find((item) => item.id === '117880360125663230');
+    assert.equal(turned.kind, 'fpv');
+    assert.equal(fourth.active.some((z) => z.placeId === 'sytaya-buda' && z.level === 'medium'), true);
+    assert.equal(fourth.activeRoads.some((z) => (z.roadFrom === 'klimovo' && z.roadTo === 'mamay') || (z.roadFrom === 'mamay' && z.roadTo === 'klimovo') || z.roadId === 'klimovo-mamay' || z.roadId === 'stop-klimovo-mamay'), true);
+
+    const fifth = parseUntil(5, '2026-12-31T10:09:00.000Z');
+    const pair = fifth.feedItems.find((item) => item.id === '117880371479774050');
+    assert.equal(pair.kind, 'fpv');
+    assert.equal(fifth.active.some((z) => z.placeId === 'velikogayskiy' && z.level === 'high'), true);
+    assert.equal(fifth.active.some((z) => z.placeId === 'pobozheevka' && z.level === 'medium'), true);
+
+    const cleared = parseUntil(6, '2026-12-31T10:10:00.000Z');
+    const otboy = cleared.feedItems.find((item) => item.id === '117880373069707140');
+    assert.equal(otboy.kind, 'all_clear');
+    assert.equal(otboy.text, 'Отбой');
+    assert.equal(/сбит/i.test(otboy.text), false);
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.active.length, 0);
+    assert.equal(cleared.activeRoads.length, 0);
+    assert.equal(cleared.activeZones.length, 0);
+  });
+
+  it('paints Mamay and the Klimovo–Mamay road yellow when the drone heads to Mamay', () => {
+    const phrases = [
+      'ушёл на Мамай',
+      'ушел на Мамай',
+      'повернул на Мамай',
+      'в сторону Мамая',
+      'на Мамай направление',
+      'идёт на Мамай',
+      'идет на Мамай'
+    ];
+
+    function assertMamayRoad(state, id) {
+      const item = id ? state.feedItems.find((row) => row.id === id) : state.feedItems[0];
+      assert.equal(item.kind, 'fpv', item.text);
+      assert.equal(state.activeZones.some((z) => z.placeId === 'mamay' && z.level === 'medium'), true, item.text);
+      assert.equal(state.activeRoads.some((z) => z.level === 'medium' && (z.roadId === 'klimovo-mamay' || z.roadId === 'stop-klimovo-mamay' || (z.roadFrom === 'klimovo' && z.roadTo === 'mamay') || (z.roadFrom === 'mamay' && z.roadTo === 'klimovo'))), true, item.text);
+      assert.equal(state.activeRoads.some((z) => z.roadFallback), false, item.text);
+    }
+
+    phrases.forEach((text, idx) => {
+      const outside = parser.parsePosts([
+        { id: 'm-out-' + idx, text, createdAt: '2026-12-31T10:20:00.000Z' }
+      ], places, { now: '2026-12-31T10:21:00.000Z' });
+      assert.equal(parser.threatTypeOf(text, { text }, places), 'fpv', text);
+      assertMamayRoad(outside, 'm-out-' + idx);
+
+      const during = parser.parsePosts([
+        { id: 'm-fpv-' + idx, text: 'ФПВ в Климово', createdAt: '2026-12-31T10:00:00.000Z' },
+        { id: 'm-dir-' + idx, text, createdAt: '2026-12-31T10:20:00.000Z' }
+      ], places, { now: '2026-12-31T10:21:00.000Z' });
+      assertMamayRoad(during, 'm-dir-' + idx);
+    });
+
+    const other = parser.parsePosts([
+      { id: 'kh-out', text: 'на Хохловку направление', createdAt: '2026-12-31T10:20:00.000Z' }
+    ], places, { now: '2026-12-31T10:21:00.000Z' });
+    assert.equal(other.feedItems[0].kind, 'info');
+  });
+});
