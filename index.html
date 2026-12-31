@@ -384,6 +384,7 @@
     .alert.unknown-place { box-shadow: inset 0 0 0 1px rgba(255,167,38,.55); }
     .alert.medium { border-left-color: var(--medium); }
     .alert.low { border-left-color: var(--low); }
+    .alert.info { border-left-color: var(--blue); }
     .alert.expired { opacity: .55; }
     .alert.urgent { box-shadow: inset 0 0 0 1px rgba(255,77,79,.55); }
     .alert.new { animation: flash 1.6s ease-out; }
@@ -398,6 +399,7 @@
     }
     .badge.medium { background: rgba(255,167,38,.15); color: var(--medium); }
     .badge.low { background: rgba(67,196,99,.15); color: var(--low); }
+    .badge.info { background: rgba(77,163,255,.15); color: var(--blue); }
     .type-badge {
       font-size: 0.625rem; font-weight: 800; padding: 3px 7px; border-radius: 6px;
       background: var(--type-bg); color: var(--type-fg); border: 1px solid var(--type-line);
@@ -800,7 +802,8 @@
       uav:    { id: 'uav', label: 'БПЛА', icon: '✈️', moving: true },
       ambush: { id: 'ambush', label: 'Ждун', icon: '⛔', moving: false },
       clear:  { id: 'clear', label: 'Отбой', icon: '🟢', moving: false },
-      info:   { id: 'info', label: 'Сводка', icon: 'ℹ️', moving: false }
+      info:   { id: 'info', label: 'Сводка', icon: 'ℹ️', moving: false },
+      notice: { id: 'info', label: 'Информация', icon: 'ℹ️', moving: false }
     };
     // Дорога Климово → Чернооково (15К-2302), точки OSRM/OSM: [широта, долгота].
     const ROAD_SEGMENTS = {
@@ -853,6 +856,7 @@
       return 900;
     }
     function threatInfo(a) {
+      if (a.infoNotice) return THREAT_TYPES.notice;
       if (a.threatType === 'info' || a.kind === 'info') return THREAT_TYPES.info;
       if (a.dashClear) return THREAT_TYPES.fpv;
       if (a.fpvRedClear) return { id: 'fpv', label: 'Отбой', icon: FPV_QUAD_ICON, moving: false };
@@ -1958,13 +1962,15 @@
       const type = threatInfo(a);
       const div = document.createElement('div');
       const unknown = !!(a.unnamed || a.districtThreat);
-      div.className = `alert ${a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear || a.fpvRedClear ? ' dash-clear' : ''}${a.ttlGone ? ' expired' : ''}`;
+      const infoNotice = !!a.infoNotice;
+      div.className = `alert ${infoNotice ? 'info' : a.level}${isNew ? ' new' : ''}${a.urgent ? ' urgent' : ''}${unknown ? ' unknown-place' : ''}${a.dashClear || a.fpvRedClear ? ' dash-clear' : ''}${a.ttlGone ? ' expired' : ''}`;
       div.tabIndex = 0;
       div.setAttribute('role', 'button');
       if (a.id) div.dataset.feedId = String(a.id);
+      const badgeText = a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.fpvRedClear ? 'ОТБОЙ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (infoNotice ? 'ИНФОРМАЦИЯ' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))));
       div.innerHTML = `
         <div class="alert-top">
-          <span class="badge ${a.level}">${a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.fpvRedClear ? 'ОТБОЙ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level]))))}</span>
+          <span class="badge ${infoNotice ? 'info' : a.level}">${badgeText}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
           ${unknown ? '<span class="ttl-chip place-chip">место не определено</span>' : ''}
@@ -2452,6 +2458,7 @@
         strikeClear: !!item.strikeClear,
         dashClear: !!item.dashClear,
         fpvRedClear: !!item.fpvRedClear,
+        infoNotice: !!item.infoNotice,
         lat: item.lat,
         lon: item.lon,
         unnamed: !!item.unnamed,

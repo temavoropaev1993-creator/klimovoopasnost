@@ -2303,3 +2303,121 @@ describe('new landmarks, all cases and FPV continuation', () => {
     });
   });
 });
+
+describe('service notices stay informational', () => {
+  const gorsText = 'Уважаемые жители р.п. Климово! В связи с неотложными работами Горсетей , в течение дня, будет отключение электроэнергии на ул. Октябрьская, Калинина, Маяковского, возможно под отключение попадут и другие улицы, которых нет в списке. Просьба отнестись с пониманием.';
+  const waterText = 'отключение воды на ул. Октябрьская';
+  const radioText = 'Радиоканал оповещения временно не функционирует';
+  const freqText = 'Доводим информацию до граждан об используемых частотах в районах области:\n1. Злынковский – 145.100\n2. Погарский – 145.100\n3. Новозыбковский – 155.500 \n4. Белая берёзка – 145.500\n5. Клинцовский – 146.100\n6. Стародубский 146.500\n7. Трубчевский – 147.100\n8. Севский – 147.500\n9. Суземковский – 155.500\n10. Климовский – 155.500';
+  const longResident = 'Уважаемые жители Климовского района! Администрация сообщает о плановом собрании в Доме культуры, явка по желанию, дополнительные вопросы можно задать по телефону администрации в рабочие часы.';
+
+  function assertInfoCard(state, id) {
+    const item = id ? state.feedItems.find((row) => row.id === id) : state.feedItems[0];
+    assert.ok(item, id || 'item');
+    assert.equal(item.kind, 'info', item.text);
+    assert.equal(item.threatType, 'info', item.text);
+    assert.equal(item.feedOnly, true, item.text);
+    assert.equal(item.infoNotice, true, item.text);
+    assert.equal(item.level, 'low', item.text);
+    assert.equal((item.zones || []).length, 0, item.text);
+    assert.equal(item.allClear, false, item.text);
+    return item;
+  }
+
+  it('classifies the 31 Dec Gorsseti outage post as info, not FPV', () => {
+    assert.equal(parser.threatTypeOf(gorsText, { text: gorsText }, places), 'info');
+    assert.equal(parser.isInfoServiceNotice(gorsText), true);
+
+    const alone = parser.parsePosts([
+      { id: 'gors', text: gorsText, createdAt: '2026-12-31T07:17:27.880Z', link: 'https://max.ru/channel_eddsklim/AaLK9frIUd4' }
+    ], places, { now: '2026-12-31T07:30:00.000Z' });
+    assertInfoCard(alone, 'gors');
+    assert.equal(alone.active.length, 0);
+    assert.equal(alone.activeZones.length, 0);
+    assert.equal(alone.allClear, true);
+    assert.equal(alone.statusLevel, 'low');
+    const summary = parser.summarizeToday(alone.feedItems, '2026-12-31T07:30:00.000Z');
+    assert.equal(summary.count, 0);
+    assert.equal(summary.text, 'Сегодня тревог не было');
+  });
+
+  it('does not treat service notices as episode continuation or all-clear', () => {
+    const during = parser.parsePosts([
+      { id: 'fpv1', text: 'ФПВ в Климово', createdAt: '2026-12-31T07:00:00.000Z' },
+      { id: 'gors', text: gorsText, createdAt: '2026-12-31T07:17:27.880Z' },
+      { id: 'water', text: waterText, createdAt: '2026-12-31T07:18:00.000Z' }
+    ], places, { now: '2026-12-31T07:20:00.000Z' });
+    assert.equal(during.feedItems.find((row) => row.id === 'fpv1').kind, 'fpv');
+    assertInfoCard(during, 'gors');
+    assertInfoCard(during, 'water');
+    assert.equal(during.active.length, 1);
+    assert.equal(during.active[0].placeId, 'klimovo');
+    assert.equal(during.allClear, false);
+    assert.equal(during.lastClearAt, null);
+
+    const afterClear = parser.parsePosts([
+      { id: 'fpv2', text: 'ФПВ в Сачковичах', createdAt: '2026-12-31T07:00:00.000Z' },
+      { id: 'clr', text: 'Отбой', createdAt: '2026-12-31T07:10:00.000Z' },
+      { id: 'gors2', text: gorsText, createdAt: '2026-12-31T07:17:27.880Z' }
+    ], places, { now: '2026-12-31T07:20:00.000Z' });
+    assertInfoCard(afterClear, 'gors2');
+    assert.equal(afterClear.allClear, true);
+    assert.equal(afterClear.active.length, 0);
+    assert.equal(afterClear.lastClearAt, '2026-12-31T07:10:00.000Z');
+    const summary = parser.summarizeToday(afterClear.feedItems, '2026-12-31T07:20:00.000Z');
+    assert.equal(summary.count, 1);
+    assert.match(summary.text, /отбой/);
+  });
+
+  it('keeps utility, radio and frequency posts as info cards', () => {
+    [waterText, radioText, freqText, 'Отключение света на ул. Калинина', 'Плановые работы Брянскэнерго', longResident].forEach((text) => {
+      const state = parser.parsePosts([
+        { id: 'n1', text, createdAt: '2026-12-31T07:17:00.000Z' }
+      ], places, { now: '2026-12-31T07:30:00.000Z' });
+      assert.equal(parser.threatTypeOf(text, { text }, places), 'info', text);
+      assertInfoCard(state, 'n1');
+      assert.equal(state.active.length, 0, text);
+      assert.equal(state.allClear, true, text);
+    });
+  });
+
+  it('does not regress real threats, dash, otboy, zhdun, stop wheels, RO or place-only episode rules', () => {
+    assert.equal(parser.threatTypeOf('возможно в Климово', {}, places), 'fpv');
+    assert.equal(parser.threatTypeOf('ФПВ возможно в Сачковичах', {}, places), 'fpv');
+    assert.equal(parser.threatTypeOf('Уважаемые жители! ФПВ в Климово', { text: 'Уважаемые жители! ФПВ в Климово' }, places), 'fpv');
+    assert.equal(parser.threatTypeOf('-', {}, places), 'all_clear');
+    assert.equal(parser.threatTypeOf('Отбой', {}, places), 'all_clear');
+    assert.equal(parser.threatTypeOf('ждун на дороге в районе Крапивны!', {}, places), 'ambush');
+    assert.equal(parser.threatTypeOf('Сачковичи СТОП КОЛЁСА', {}, places), 'fpv');
+    assert.equal(parser.threatTypeOf('отбой РО', {}, places), 'info');
+    assert.equal(parser.threatTypeOf('РО', {}, places), 'info');
+
+    const possible = parser.parsePosts([
+      { id: 'p1', text: 'возможно в Климово', createdAt: '2026-12-31T07:00:00.000Z' }
+    ], places, { now: '2026-12-31T07:05:00.000Z' });
+    assert.equal(possible.feedItems[0].kind, 'fpv');
+    assert.equal(possible.active[0].placeId, 'klimovo');
+
+    const dash = parser.parsePosts([
+      { id: 'd1', text: 'ФПВ в Климово', createdAt: '2026-12-31T07:00:00.000Z' },
+      { id: 'd2', text: '-', createdAt: '2026-12-31T07:01:00.000Z' }
+    ], places, { now: '2026-12-31T07:02:00.000Z' });
+    assert.equal(dash.feedItems[0].kind, 'all_clear');
+    assert.equal(dash.allClear, true);
+
+    const episode = parser.parsePosts([
+      { id: 'e1', text: 'ФПВ в стор Климово Стоп Движение', createdAt: '2026-12-31T10:00:00.000Z' },
+      { id: 'e2', text: 'в районе 1 школы', createdAt: '2026-12-31T10:02:00.000Z' },
+      { id: 'e3', text: 'Сачковичи', createdAt: '2026-12-31T10:03:00.000Z' }
+    ], places, { now: '2026-12-31T10:04:00.000Z' });
+    assert.equal(episode.feedItems.find((row) => row.id === 'e2').kind, 'fpv');
+    assert.equal(episode.feedItems.find((row) => row.id === 'e3').kind, 'fpv');
+
+    const outside = parser.parsePosts([
+      { id: 'e4', text: 'в районе 1 школы', createdAt: '2026-12-31T10:00:00.000Z' }
+    ], places, { now: '2026-12-31T10:01:00.000Z' });
+    assert.equal(outside.feedItems[0].kind, 'info');
+    assert.equal(outside.feedItems[0].feedOnly, true);
+    assert.equal(!!outside.feedItems[0].infoNotice, false);
+  });
+});

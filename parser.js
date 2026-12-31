@@ -760,6 +760,52 @@
     return out;
   }
 
+  function originalPostText(textNorm, post) {
+    if (post && post.text != null && String(post.text).trim()) return String(post.text);
+    return String(textNorm || '');
+  }
+
+  function hasExplicitThreatWords(textNorm) {
+    const hay = String(textNorm || '');
+    if (!hay) return false;
+    if (hasFpvWord(hay) || /fpv/.test(hay) || /бпла/.test(hay) || /дартс/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])дрон/.test(hay)) return true;
+    if (isZhdun(hay) || isStopWheels(hay) || /уйти с улиц/.test(hay)) return true;
+    if (isMissileText(hay) || /сирен/.test(hay)) return true;
+    if (hasOtboy(hay) || hasCalmWord(hay) || hasNoFixationPhrase(hay) || isCorrection(hay)) return true;
+    if (isStrikeClear(hay) || isFpvRedClear(hay)) return true;
+    return false;
+  }
+
+  function hasServiceNoticeMarkers(textNorm) {
+    const hay = String(textNorm || '');
+    if (!hay) return false;
+    if (/уважаемые жители/.test(hay)) return true;
+    if (/просьба отнестись с пониманием/.test(hay)) return true;
+    if (/горсет/.test(hay) || /брянскэнерго/.test(hay) || /россет/.test(hay)) return true;
+    if (/электроснабжен/.test(hay) || /водоснабжен/.test(hay) || /газоснабжен/.test(hay)) return true;
+    if (/отключен/.test(hay) && /(электроэнерг|свет|вод|газ)/.test(hay)) return true;
+    if (/(?:ремонтн|неотложн|планов)[а-я]*\s+работ/.test(hay)) return true;
+    if (/частот/.test(hay) || /радиоканал/.test(hay)) return true;
+    if (/обратн[а-я]*\s+связ/.test(hay)) return true;
+    if (hasWord(hay, 'газ') || /(?:^|[^а-я0-9])газа(?:$|[^а-я0-9])/.test(hay)) return true;
+    return false;
+  }
+
+  function isLongResidentNotice(original, textNorm) {
+    const raw = String(original || '').trim();
+    if (raw.length <= 150 && String(textNorm || '').length <= 150) return false;
+    const start = normalizeText(raw.slice(0, 48) || textNorm);
+    return /^уважаемые жители/.test(start);
+  }
+
+  function isInfoServiceNotice(original, textNorm) {
+    const hay = String(textNorm || normalizeText(original));
+    if (hasExplicitThreatWords(hay)) return false;
+    if (hasServiceNoticeMarkers(hay)) return true;
+    return isLongResidentNotice(original, hay);
+  }
+
   function threatTypeOf(textNorm, post, db) {
     if (isForwardedRegional(post, textNorm)) return 'info';
     if (isCorrection(textNorm)) return 'correction';
@@ -767,6 +813,7 @@
     if (isLocalAllClear(textNorm, db)) return 'all_clear_local';
     if (isFpvRedClear(textNorm)) return 'all_clear_local';
     if (isStrikeClear(textNorm)) return 'strike';
+    if (isInfoServiceNotice(originalPostText(textNorm, post), textNorm)) return 'info';
     if (isAmbush(textNorm)) return 'ambush';
     if (/бпла/.test(textNorm)) return 'uav';
     if (hasFpvWord(textNorm)) return 'fpv';
@@ -1329,9 +1376,10 @@
     return leftover.length === 0;
   }
 
-  function isFpvContinuationMessage(textNorm, db) {
+  function isFpvContinuationMessage(textNorm, db, original) {
     const hay = String(textNorm || '');
     if (!hay) return false;
+    if (isInfoServiceNotice(original || hay, hay)) return false;
     if (hasFpvWord(hay) || /бпла/.test(hay)) return false;
     if (isMissileText(hay) || hasOtboy(hay) || hasCalmWord(hay) || hasNoFixationPhrase(hay)) return false;
     if (isStrikeClear(hay) || isFpvRedClear(hay) || isCorrection(hay) || isZhdun(hay)) return false;
@@ -1484,12 +1532,14 @@
       const dashClear = isDashClearText(text);
       const dashEdit = dashClear && isEditedPost(post);
       let kind = dashClear ? 'all_clear' : threatTypeOf(textNorm, post, db);
+      const infoNotice = !dashClear && isInfoServiceNotice(text, textNorm);
+      if (infoNotice) kind = 'info';
       const eventAt = Date.parse(post && post.createdAt) || parseNow;
       if (Number.isFinite(parseNow)) {
         expireActiveZones(active, eventAt, (zone) => noteFate(zone, 'expired', 'истекло'));
       }
       let continuation = false;
-      if (!dashClear && kind === 'info' && isFpvContinuationMessage(textNorm, db) && hasActiveFpvEpisode(active, eventAt)) {
+      if (!dashClear && !infoNotice && kind === 'info' && isFpvContinuationMessage(textNorm, db, text) && hasActiveFpvEpisode(active, eventAt)) {
         kind = 'fpv';
         continuation = true;
       }
@@ -1539,6 +1589,7 @@
         unknownPlaces: leftoverPlaceTokens(text, db),
         level: kind === 'all_clear' || kind === 'all_clear_local' || kind === 'strike' ? 'low' : (kind === 'info' ? 'low' : (continuation ? 'high' : ((loc.zones || []).some((z) => z.level === 'high') ? 'high' : ((loc.zones || []).some((z) => z.level === 'medium') ? 'medium' : 'high')))),
         feedOnly: kind === 'info',
+        infoNotice: !!infoNotice,
         darts: hasDartsWord(text),
         ttlMs: (kind === 'fpv' || kind === 'uav' || kind === 'ambush') ? zoneTtlMs : null
       };
@@ -1603,6 +1654,18 @@
 
       if (kind === 'info' && post && post.forward && post.forward.channelTitle) {
         item.place = post.forward.channelTitle;
+      }
+      if (infoNotice) {
+        item.kind = 'info';
+        item.threatType = 'info';
+        item.feedOnly = true;
+        item.infoNotice = true;
+        item.level = 'low';
+        item.allClear = false;
+        item.localClear = false;
+        item.strikeClear = false;
+        item.zones = [];
+        item.highlight = 'threat_circle';
       }
 
       if (dashClear) {
@@ -2016,7 +2079,11 @@
     BARE_VYSHKA_PLACE_ID,
     threatTypeOf: function (text, post, db) {
       if (isDashClearText(text)) return 'all_clear';
-      return threatTypeOf(normalizeText(text), post || {}, db);
+      const payload = Object.assign({}, post || {}, { text: (post && post.text) || text });
+      return threatTypeOf(normalizeText(text), payload, db);
+    },
+    isInfoServiceNotice: function (text) {
+      return isInfoServiceNotice(text, normalizeText(text));
     }
   };
 });
