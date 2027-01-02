@@ -2614,6 +2614,21 @@ describe('трасса между пунктами остаётся дорожн
     assert.ok(encoded);
     const road = places.roads.find((item) => item.id === 'klimovo-churovichi');
     assert.ok(road && road.path.length >= 2);
+    assert.equal(stopRoads.klimovoMaxKm, 40);
+  });
+
+  it('draws Klimovo–Churovichi on the stored OSRM road, not a fallback line', () => {
+    const state = parseHighway(LIVE_POST);
+    const road = state.activeRoads[0];
+    const known = places.roads.find((item) => item.id === 'klimovo-churovichi');
+    assert.equal(road.roadFallback, false);
+    assert.equal(road.roadId, 'klimovo-churovichi');
+    assert.ok(road.roadPath.length > known.path.length);
+    assert.ok(road.roadPath.length >= 15);
+    const start = road.roadPath[0];
+    const end = road.roadPath[road.roadPath.length - 1];
+    assert.ok(Math.abs(start[0] - 52.379) < 0.02);
+    assert.ok(Math.abs(end[0] - 52.172) < 0.02);
   });
 
   it('treats the 2 Jan live трасса post as a red road with yellow circles, not a direction', () => {

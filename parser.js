@@ -397,23 +397,23 @@
     if (!fromPlace || !toPlace || fromPlace.id === toPlace.id) return null;
     const data = placesDb(db);
     const known = findRoadByPair(fromPlace.id, toPlace.id, data);
-    if (known && Array.isArray(known.path) && known.path.length >= 2) {
+    const key = stopRoadPairKey(fromPlace.id, toPlace.id);
+    const stored = decodeStopRoadPath(data.stopRoads && data.stopRoads[key]);
+    if (stored) {
       return {
-        id: known.id,
-        name: known.name || (fromPlace.name + ' — ' + toPlace.name),
-        path: known.path,
+        id: (known && known.id) || ('stop-' + key.replace('|', '-')),
+        name: (known && known.name) || (fromPlace.name + ' — ' + toPlace.name),
+        path: stored,
         from: fromPlace.id,
         to: toPlace.id,
         fallback: false
       };
     }
-    const key = stopRoadPairKey(fromPlace.id, toPlace.id);
-    const stored = decodeStopRoadPath(data.stopRoads && data.stopRoads[key]);
-    if (stored) {
+    if (known && Array.isArray(known.path) && known.path.length >= 2) {
       return {
-        id: 'stop-' + key.replace('|', '-'),
-        name: fromPlace.name + ' — ' + toPlace.name,
-        path: stored,
+        id: known.id,
+        name: known.name || (fromPlace.name + ' — ' + toPlace.name),
+        path: known.path,
         from: fromPlace.id,
         to: toPlace.id,
         fallback: false
@@ -779,6 +779,15 @@
   }
 
   function resolveNamedHighwayRoad(original, settlements, db, foundRoad) {
+    const data = placesDb(db);
+    if (foundRoad && foundRoad.from && foundRoad.to) {
+      const fromPlace = (data.places || []).find((place) => place.id === foundRoad.from);
+      const toPlace = (data.places || []).find((place) => place.id === foundRoad.to);
+      const resolved = resolveStopRoad(fromPlace, toPlace, data);
+      if (resolved) return resolved;
+    }
+    const ordered = settlementsInWrittenOrder(original, settlements, db);
+    if (ordered.length >= 2) return resolveStopRoad(ordered[0], ordered[1], db);
     if (foundRoad && Array.isArray(foundRoad.path) && foundRoad.path.length >= 2) {
       return {
         id: foundRoad.id,
@@ -789,8 +798,6 @@
         fallback: false
       };
     }
-    const ordered = settlementsInWrittenOrder(original, settlements, db);
-    if (ordered.length >= 2) return resolveStopRoad(ordered[0], ordered[1], db);
     return null;
   }
 
