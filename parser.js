@@ -539,15 +539,136 @@
   }
 
   function hasCalmWord(textNorm) {
-    return hasWord(textNorm, 'чисто') || hasWord(textNorm, 'спокойно');
+    return hasWord(textNorm, 'чисто') || hasWord(textNorm, 'спокойно') || hasWord(textNorm, 'тихо');
+  }
+
+  // Нормализация только для классификатора отбоя: регистр, ё→е, без пунктуации,
+  // повторённые символы («нет!!!!», «отбоой») схлопываются.
+  function normalizeClearText(text) {
+    return String(text || '')
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/[^a-zа-я0-9]+/g, ' ')
+      .replace(/(.)\1{2,}/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function collapseClearRepeats(token) {
+    return String(token || '').replace(/(.)\1{2,}/g, '$1');
+  }
+
+  function clearTokens(text) {
+    const hay = normalizeClearText(text);
+    return hay ? hay.split(' ').filter(Boolean) : [];
+  }
+
+  function splitClearClauses(text) {
+    const prepared = String(text || '')
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/[;]+/g, ' ; ')
+      .replace(/[^a-zа-я0-9;]+/g, ' ')
+      .replace(/(.)\1{2,}/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!prepared) return [];
+    return prepared
+      .split(/\s*;\s*|(?:^|\s)(?:но|однако|а)(?=\s|$)/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+  }
+
+  function isFixationToken(token) {
+    return /^фиксац/.test(collapseClearRepeats(token));
+  }
+
+  function isDroneToken(token) {
+    const t = collapseClearRepeats(token);
+    return t === 'фпв' || t === 'fpv' || t === 'бпла' || /^дартс/.test(t) || /^дрон/.test(t);
+  }
+
+  function isAbsentToken(token) {
+    return /^отсутств/.test(collapseClearRepeats(token));
+  }
+
+  function isObserveNegation(tokens, index) {
+    return tokens[index] === 'не' && /^(фиксир|наблюда)/.test(tokens[index + 1] || '');
+  }
+
+  function tokensHaveNoFixation(tokens) {
+    const list = tokens || [];
+    if (!list.length) return false;
+    const hasFix = list.some(isFixationToken);
+    const hasDrone = list.some(isDroneToken);
+    const hasNet = list.some((token) => token === 'нет' || token === 'нету');
+    const hasAbsent = list.some(isAbsentToken);
+    const hasBez = list.indexOf('без') >= 0 && hasFix;
+    let negatedObserve = false;
+    for (let i = 0; i < list.length - 1; i += 1) {
+      if (isObserveNegation(list, i)) negatedObserve = true;
+    }
+    if (hasBez) return true;
+    if (hasFix && (hasNet || hasAbsent || negatedObserve)) return true;
+    if (hasDrone && (negatedObserve || hasAbsent)) return true;
+    if (hasDrone && hasNet && list.length <= 6) return true;
+    return false;
+  }
+
+  function tokensHaveCalmClear(tokens) {
+    const list = tokens || [];
+    if (!list.length) return false;
+    const joined = list.join(' ');
+    if (list.some((token) => token === 'чисто' || token === 'спокойно' || token === 'тихо')) return true;
+    if (/обстановк/.test(joined) && /спокойн/.test(joined)) return true;
+    if (/(?:^|\s)небо(?:\s|$)/.test(joined) && /чист/.test(joined)) return true;
+    if (/угроз/.test(joined) && (list.indexOf('нет') >= 0 || /миновал/.test(joined))) return true;
+    if (list.indexOf('можно') >= 0 && /движ|двиг/.test(joined)) return true;
+    if (/движен/.test(joined) && /разреш/.test(joined)) return true;
+    if (/стоп/.test(joined) && /колес/.test(joined) && (/снят/.test(joined) || list.indexOf('отбой') >= 0)) return true;
+    return false;
+  }
+
+  function isStopLiftedPhrase(textNorm) {
+    const hay = String(textNorm || '');
+    if (!/стоп\s*(?:колес|движен)/.test(hay) && !/колес/.test(hay)) return false;
+    return /снят/.test(hay) || /отбой/.test(hay) || /разреш/.test(hay);
+  }
+
+  function isMovementAllowedPhrase(textNorm) {
+    const hay = String(textNorm || '');
+    return (/можно/.test(hay) && /движ|двиг/.test(hay)) || (/движен/.test(hay) && /разреш/.test(hay));
+  }
+
+  function isDistrictScopeClear(textNorm) {
+    const hay = String(textNorm || '');
+    return /(?:по|в)\s+район/.test(hay) || /по\s+всем\s+направлен/.test(hay) || /всем\s+направлен/.test(hay);
+  }
+
+  function isOtboyPoPlace(text, db) {
+    const tokens = clearTokens(text);
+    const idx = tokens.indexOf('отбой');
+    if (idx < 0) return false;
+    if (tokens[idx + 1] !== 'по') return false;
+    const tail = tokens.slice(idx + 2).join(' ');
+    if (!tail || isDistrictScopeClear(tail) || /район|направлен/.test(tail)) return false;
+    return hasNamedTarget(normalizeText(tail), db) || hasUnknownPlaceLike(tail, db);
   }
 
   const PLACE_STOPWORDS = {
     чисто: 1, спокойно: 1, отбой: 1, отставить: 1, фпв: 1, бпла: 1, дартс: 1, дартса: 1, дартсом: 1,
     ждун: 1, ждуном: 1, ждуна: 1, возможно: 1, стоп: 1, колеса: 1, колес: 1, движение: 1,
     идет: 1, летит: 1, кружит: 1, пропало: 1, пропал: 1, районе: 1, району: 1, район: 1, района: 1,
-    сторону: 1, сторона: 1, направлении: 1, направление: 1, подход: 1, подходе: 1, фиксации: 1,
+    сторону: 1, сторона: 1, направлении: 1, направление: 1, подход: 1, подходе: 1,
+    фиксации: 1, фиксация: 1, фиксацию: 1, фиксацией: 1, фиксаци: 1,
     фиксаций: 1, данный: 1, момент: 1, сейчас: 1, сразу: 1, средне: 1, постоянно: 1, также: 1,
+    тихо: 1, спокойная: 1, спокойное: 1, спокойной: 1, чистое: 1, чистая: 1, небо: 1, обстановка: 1,
+    угроза: 1, угрозы: 1, угрозу: 1, миновала: 1, миновал: 1, миновало: 1,
+    можно: 1, двигаться: 1, разрешено: 1, разрешена: 1, разрешены: 1,
+    снят: 1, снята: 1, снято: 1, сняты: 1, отсутствует: 1, отсутствуют: 1,
+    наблюдается: 1, наблюдаются: 1, наблюдалось: 1, фиксируются: 1,
+    дрон: 1, дрона: 1, дрону: 1, дроном: 1, дроне: 1, дроны: 1, дронов: 1, дронам: 1, дронами: 1, дронах: 1,
+    направлениям: 1, направлениях: 1, однако: 1, внимательны: 1, внимательными: 1, внимательнее: 1,
     сигнал: 1, волокне: 1, волокно: 1, внимание: 1, граждане: 1, опасность: 1, опасности: 1,
     ракетная: 1, ракетной: 1, области: 1, область: 1, брянской: 1, территории: 1, запущена: 1,
     система: 1, оповещения: 1, возможности: 1, оставайтесь: 1, дома: 1, укройтесь: 1, помещении: 1,
@@ -653,12 +774,7 @@
   }
 
   function hasNoFixationPhrase(textNorm) {
-    if (/без фиксац/.test(textNorm)) return true;
-    if (/фиксац[а-я]*(?:\s+(?:фпв|fpv|дартс[а-я]*|бпла))?\s+нет/.test(textNorm)) return true;
-    if (/нет\s+фиксац/.test(textNorm)) return true;
-    if (/на данный момент фиксац/.test(textNorm) && /нет/.test(textNorm)) return true;
-    if (/(?:^|[^а-я0-9])пока(?:$|[^а-я0-9]).{0,40}фиксац/.test(textNorm) && /нет/.test(textNorm)) return true;
-    return false;
+    return tokensHaveNoFixation(clearTokens(textNorm));
   }
 
   // «Фиксаций нет» / «отбой» снимают тревогу только без оговорок.
@@ -667,21 +783,70 @@
   function hasContinuingThreatCue(textNorm) {
     const hay = String(textNorm || '');
     if (!hay) return false;
-    if (isStopWheels(hay) || isRestrictMovement(hay) || isZhdun(hay)) return true;
+    if (isZhdun(hay)) return true;
     if (/уйти с улиц/.test(hay)) return true;
     if (/активност/.test(hay)) return true;
     if (/на волокн/.test(hay)) return true;
+    if (/внимательн/.test(hay)) return true;
+    if (/не\s+выход/.test(hay)) return true;
+    if (/сигнал\s+пропал/.test(hay)) return true;
     if (/(?:^|[^а-я0-9])(?:идет|летит|кружит|движется)(?:$|[^а-я0-9])/.test(hay)) return true;
+    if (isStopLiftedPhrase(hay) || isMovementAllowedPhrase(hay)) return false;
+    if (isStopWheels(hay) || isRestrictMovement(hay)) return true;
     return false;
   }
 
-  function isFullAllClear(textNorm, db) {
-    if (isMissileText(textNorm)) return false;
-    if (hasContinuingThreatCue(textNorm)) return false;
-    if (hasOtboy(textNorm)) return true;
-    if (hasCalmWord(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
-    if (hasNoFixationPhrase(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
+  function clauseLooksLikeAllClear(clause, db) {
+    const tokens = clearTokens(clause);
+    if (!tokens.length) return false;
+    if (tokens.indexOf('отбой') >= 0) return true;
+    if (tokensHaveCalmClear(tokens)) return true;
+    if (tokensHaveNoFixation(tokens)) return true;
     return false;
+  }
+
+  function clauseHasThreatCue(clause, db) {
+    const hay = normalizeText(clause);
+    if (!hay) return false;
+    if (hasContinuingThreatCue(hay)) return true;
+    if (clauseLooksLikeAllClear(clause, db)) return false;
+    if (hasFpvWord(hay) || /бпла/.test(hay) || /(?:^|[^а-я0-9])дрон/.test(hay)) return true;
+    if (isPossible(hay) && hasNamedTarget(hay, db)) return true;
+    return false;
+  }
+
+  function classifyAllClear(text, db) {
+    const original = String(text || '');
+    const hay = normalizeText(original);
+    if (!hay) return null;
+    if (isMissileText(hay) || isMissileText(normalizeClearText(original))) return null;
+    if (hasContinuingThreatCue(hay) || hasContinuingThreatCue(normalizeClearText(original))) return null;
+
+    const clauses = splitClearClauses(original);
+    if (clauses.length > 1) {
+      let seenClear = false;
+      for (let i = 0; i < clauses.length; i += 1) {
+        if (clauseLooksLikeAllClear(clauses[i], db)) seenClear = true;
+        else if (seenClear && clauseHasThreatCue(clauses[i], db)) return null;
+      }
+    }
+
+    const tokens = clearTokens(original);
+    const looksClear = tokens.indexOf('отбой') >= 0 || tokensHaveCalmClear(tokens) || tokensHaveNoFixation(tokens);
+    if (!looksClear) return null;
+
+    if (isOtboyPoPlace(original, db)) return 'all_clear_local';
+    if (tokens.indexOf('отбой') >= 0) return 'all_clear';
+
+    const named = hasNamedTarget(hay, db) || hasUnknownPlaceLike(original, db);
+    if (named && !isDistrictScopeClear(hay) && !isDistrictScopeClear(normalizeClearText(original))) {
+      return 'all_clear_local';
+    }
+    return 'all_clear';
+  }
+
+  function isFullAllClear(textNorm, db) {
+    return classifyAllClear(textNorm, db) === 'all_clear';
   }
 
   function hasNamedTarget(textNorm, db) {
@@ -695,12 +860,7 @@
   }
 
   function isLocalAllClear(textNorm, db) {
-    if (isMissileText(textNorm)) return false;
-    if (hasOtboy(textNorm)) return false;
-    if (hasContinuingThreatCue(textNorm)) return false;
-    if (hasCalmWord(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
-    if (hasNoFixationPhrase(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
-    return false;
+    return classifyAllClear(textNorm, db) === 'all_clear_local';
   }
 
   function hasSuppressedWord(textNorm) {
@@ -978,8 +1138,8 @@
   function threatTypeOf(textNorm, post, db) {
     if (isForwardedRegional(post, textNorm)) return 'info';
     if (isCorrection(textNorm)) return 'correction';
-    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !isMissileText(textNorm) && !hasContinuingThreatCue(textNorm))) return 'all_clear';
-    if (isLocalAllClear(textNorm, db)) return 'all_clear_local';
+    const clearKind = classifyAllClear(originalPostText(textNorm, post), db);
+    if (clearKind) return clearKind;
     if (isFpvRedClear(textNorm)) return 'all_clear_local';
     if (isStrikeClear(textNorm)) return 'strike';
     if (isInfoServiceNotice(originalPostText(textNorm, post), textNorm)) return 'info';
