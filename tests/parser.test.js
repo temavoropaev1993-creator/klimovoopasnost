@@ -2838,6 +2838,14 @@ describe('direction and road corridors keep circles and add the stretch', () => 
     ], placesWithStopRoads, { now: '2026-12-30T20:43:00.000Z' });
     assert.equal(alone.activeRoads.length, 0);
     assert.equal(alone.activeZones.some((z) => z.placeId === 'ropsk'), true);
+
+    const laterStop = parser.parsePosts([
+      { id: 'dir-pair', text: 'Внимание!!!! ФПВ направление Новый Ропск-Сачковичи!!!', createdAt: '2027-01-02T14:05:37.569Z' },
+      { id: 'stop-one', text: 'Внимание СТОП ДВИЖЕНИЕ в направлении Сачковичи!!!!!', createdAt: '2027-01-02T14:11:51.555Z' }
+    ], placesWithStopRoads, { now: '2027-01-02T14:12:00.000Z' });
+    assert.equal(laterStop.activeRoads.length, 1);
+    assert.equal(laterStop.activeRoads[0].level, 'high');
+    assert.equal(laterStop.activeZones.some((z) => z.placeId === 'sachkovichi' && z.level === 'medium'), true);
   });
 
   it('draws Velikogayskiy–Pobozheevka with the stored route or the straight-line fallback', () => {

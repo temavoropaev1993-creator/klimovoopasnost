@@ -898,7 +898,11 @@
     if (locHasRoadZone(loc)) return loc;
     const original = String(text || '');
     const hay = normalizeText(original);
-    if (!hasCorridorCue(original, hay) || isZhdun(hay)) return loc;
+    if (isZhdun(hay)) return loc;
+    // Одиночное «в направлении Сачковичи» не склеиваем с прошлым пунктом.
+    // Дорогу к предыдущей угрозе добавляем только если названы дорога/трасса
+    // или движение «от» другого пункта, как в паре «По дороге от ропска».
+    if (!hasRoadWords(hay) && !/(?:^|[^а-я0-9])от\s+[а-я0-9]/.test(hay)) return loc;
     const settlements = settlementMatches(loc.matched || matchPlaces(original, db));
     if (settlements.length !== 1) return loc;
     const current = settlements[0];
