@@ -2888,3 +2888,135 @@ describe('direction and road corridors keep circles and add the stretch', () => 
     assert.equal(highway.activeRoads[0].level, 'high');
   });
 });
+
+describe('матрица отбоя: фиксации, спокойствие и оговорки', () => {
+  const FIX = ['фиксаций', 'фиксации', 'фиксация', 'фиксаци'];
+  const DRONE = ['', 'ФПВ', 'фпв', 'FPV', 'дронам', 'БПЛА'];
+  const PO = ['', 'по '];
+  const NEG = ['нет', 'не наблюдается', 'не фиксируется', 'отсутствует'];
+  const PREFIX = ['', 'На данный момент ', 'Пока ', 'Сейчас ', 'В данный момент ', 'По району ', 'По всем направлениям '];
+  const TAIL = ['', '.', '.....', '!!!', '!'];
+
+  function dronePart(drone, po) {
+    if (!drone) return '';
+    return (po + drone).trim();
+  }
+
+  function generatePositiveClearMatrix() {
+    const out = [];
+    PREFIX.forEach((prefix) => {
+      FIX.forEach((fix) => {
+        DRONE.forEach((drone) => {
+          PO.forEach((po) => {
+            if (!drone && po) return;
+            NEG.forEach((neg) => {
+              TAIL.forEach((tail) => {
+                const mid = dronePart(drone, po);
+                const orders = [
+                  [fix, mid, neg],
+                  [neg, fix, mid],
+                  [drone, fix, neg],
+                  [po.trim(), drone, fix, neg]
+                ];
+                orders.forEach((parts) => {
+                  const text = (prefix + parts.filter(Boolean).join(' ') + tail).replace(/\s+/g, ' ').trim();
+                  if (text) out.push(text);
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+    [
+      'По всем направлениям тихо',
+      'тихо',
+      'спокойно',
+      'чисто',
+      'обстановка спокойная',
+      'небо чистое',
+      'угрозы нет',
+      'угроза миновала',
+      'можно двигаться',
+      'движение разрешено',
+      'стоп колёса снят',
+      'отбой стоп колёса',
+      'Фиксации по ФПВ нет.....',
+      'ФИКСАЦИИ ПО ФПВ НЕТ',
+      'фиксации по фпв нет'
+    ].forEach((text) => out.push(text));
+    return Array.from(new Set(out));
+  }
+
+  const LOCAL_CLEAR = [
+    'отбой по Сачковичам',
+    'отбой по Крапивне',
+    'в Сачковичах чисто',
+    'в Крапивне чисто',
+    'Сачковичи чисто',
+    'Пока фиксации нет в Крапивне',
+    'Фиксации по ФПВ нет в Сачковичах'
+  ];
+
+  const NEGATIVE_CLEAR = [
+    'Н. Ропск и Крапивна в данный момент фиксаций нет, но имеется активность фпв на волокне, ограничить передвижение в этих направлениях',
+    'Крапивна фиксаций нет, но имеется активность фпв',
+    'Новый Ропск пока фиксации нет, ограничить передвижение',
+    'фиксаций нет, но ФПВ на волокне в Крапивне',
+    'фиксаций нет, будьте внимательны',
+    'фиксаций нет, однако активность фпв',
+    'фиксаций нет; ФПВ на волокне',
+    'Отбой, но ограничить передвижение в сторону Нового Ропска',
+    'По ФПВ в Крапивна сигнал пропал',
+    'сигнал пропал',
+    'нет связи',
+    'не выходите',
+    'нет возможности',
+    'не передвигаться',
+    'воды нет',
+    'света нет',
+    'ждун в Крапивне',
+    'возможно села ждуном в Сачковичи',
+    'ФПВ в Сачковичах',
+    'угроза ФПВ'
+  ];
+
+  it('считает сгенерированные варианты «нет фиксаций» полным отбоем', () => {
+    const matrix = generatePositiveClearMatrix();
+    assert.ok(matrix.length > 500, 'матрица слишком короткая: ' + matrix.length);
+    const failed = [];
+    matrix.forEach((text) => {
+      const kind = parser.threatTypeOf(text, { text }, places);
+      if (kind !== 'all_clear') failed.push(text + ' -> ' + kind);
+    });
+    assert.deepEqual(failed, []);
+  });
+
+  it('считает «отбой по X» и «в X чисто» местным отбоем', () => {
+    LOCAL_CLEAR.forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, { text }, places), 'all_clear_local', text);
+    });
+    assert.equal(parser.threatTypeOf('Сачковичи отбой', { text: 'Сачковичи отбой' }, places), 'all_clear');
+  });
+
+  it('не принимает угрозы, служебные отказы и оговорки за отбой', () => {
+    NEGATIVE_CLEAR.forEach((text) => {
+      const kind = parser.threatTypeOf(text, { text }, places);
+      assert.notEqual(kind, 'all_clear', text + ' -> ' + kind);
+      assert.notEqual(kind, 'all_clear_local', text + ' -> ' + kind);
+    });
+  });
+
+  it('после живого поста «Фиксации по ФПВ нет» снимает все зоны', () => {
+    const state = parser.parsePosts([
+      { id: 'live-stop', text: 'Внимание СТОП ДВИЖЕНИЕ в направлении Сачковичи!!!!!', createdAt: '2027-01-02T14:11:51.555Z' },
+      { id: 'live-clear', text: 'Фиксации по ФПВ нет.....', createdAt: '2027-01-02T18:31:30.022Z' }
+    ], places, { now: '2027-01-02T18:32:14.911Z' });
+    assert.equal(state.feedItems[0].kind, 'all_clear');
+    assert.equal(state.feedItems[0].allClear, true);
+    assert.equal(state.allClear, true);
+    assert.equal(state.statusLevel, 'low');
+    assert.equal(state.active.length, 0);
+    assert.equal(state.districtThreats.length, 0);
+  });
+});
