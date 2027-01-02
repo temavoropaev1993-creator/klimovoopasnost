@@ -1,1 +1,6 @@
 # config.js holds a domain-restricted public Yandex Maps JS key
+push/node_modules/
+push/function.zip
+push/.pack/
+push/parser.js
+push/data/

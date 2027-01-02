@@ -1,0 +1,13 @@
+{
+  "name": "klimovo-edds-push",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Yandex Cloud Function for Klimovo Web Push notifications",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

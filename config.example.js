@@ -3,5 +3,7 @@
 window.KLIMOVO_CONFIG = {
   yandexApiKey: 'ВСТАВЬТЕ_СЮДА_НОВЫЙ_КЛЮЧ_ЯНДЕКС_КАРТ',
   feedUrl: '',
-  historyUrl: ''
+  historyUrl: '',
+  pushUrl: '',
+  vapidPublicKey: ''
 };

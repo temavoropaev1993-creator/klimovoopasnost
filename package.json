@@ -3,6 +3,6 @@
   "private": true,
   "description": "Klimovo danger map with EDDS MAX live feed",
   "scripts": {
-    "test": "node --test tests/parser.test.js"
+    "test": "node --test tests/parser.test.js tests/push-notify.test.js tests/push-validate.test.js"
   }
 }

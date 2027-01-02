@@ -622,6 +622,38 @@
     #placesModal .place-item-name { font-size: calc(14px * var(--ui-scale)); }
     #placesModal .place-item-meta { font-size: calc(11px * var(--ui-scale)); }
     #placesModal .empty-places { font-size: calc(13px * var(--ui-scale)); }
+    #alertsModal .modal-head h2 { font-size: calc(17px * var(--ui-scale)); }
+    #alertsModal .hint,
+    #alertsModal .push-status,
+    #alertsModal .push-option,
+    #alertsModal .field label { font-size: calc(12px * var(--ui-scale)); }
+    #alertsModal .btn { font-size: calc(12px * var(--ui-scale)); }
+    .push-option {
+      display: flex; align-items: flex-start; gap: 10px;
+      background: var(--card2); border: 1px solid var(--line); border-radius: 12px;
+      padding: 10px 12px; cursor: pointer; line-height: 1.35;
+    }
+    .push-option input { margin-top: 3px; flex-shrink: 0; }
+    .push-option strong { display: block; font-size: 0.875rem; }
+    .push-option span { color: var(--muted); font-weight: 500; }
+    .push-nearby {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 0 2px 2px 28px;
+    }
+    .push-nearby[hidden] { display: none; }
+    .push-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--card2); border: 1px solid var(--line); border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .push-row label { font-weight: 700; }
+    .push-status { min-height: 1.3em; color: var(--muted); }
+    .push-status[data-kind="ok"] { color: var(--low); }
+    .push-status[data-kind="err"] { color: var(--high); }
+    .push-support { color: var(--medium); }
+    .push-support a { color: var(--blue); }
+    #alertsModal fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    #alertsModal fieldset:disabled { opacity: .62; }
   </style>
 </head>
 <body>
@@ -642,7 +674,7 @@
       </div>
       <div class="actions-group">
         <button class="btn font-btn" id="fontBtn" type="button" title="Размер шрифта" aria-label="Размер шрифта">Аа <span class="lbl" id="fontBtnLbl">Обычный</span></button>
-        <button class="btn" id="soundBtn" type="button" title="Звук оповещений" aria-label="Звук оповещений">🔔 <span class="lbl">Звук</span></button>
+        <button class="btn" id="soundBtn" type="button" title="Звук и уведомления" aria-label="Звук и уведомления" data-sound="on">🔔 <span class="lbl">Звук</span></button>
         <button class="btn" id="shareBtn" type="button" title="Поделиться и открыть Центр ЕДДС" aria-label="Поделиться">↗ <span class="lbl">Поделиться</span></button>
       </div>
     </div>
@@ -707,7 +739,7 @@
         <h2 id="placesModalTitle">⭐ Мои точки</h2>
         <button class="close-btn" type="button" data-close="placesModal" aria-label="Закрыть">✕</button>
       </div>
-      <p class="hint">Сохраните дом, работу или школу без GPS. Точки остаются в этом браузере и проверяются по зонам опасности, даже если геолокация выключена.</p>
+      <p class="hint">Сохраните дом, работу или школу без GPS. Точки проверяются по зонам опасности, даже если геолокация выключена. Для уведомлений «рядом» координаты точек отправляются на сервер оповещений.</p>
       <div class="preset-row" id="presetRow">
         <button class="btn" type="button" data-preset="Дом">Дом</button>
         <button class="btn" type="button" data-preset="Работа">Работа</button>
@@ -721,6 +753,48 @@
         <button class="btn btn-primary" id="startPlaceBtn" type="button">Поставить на карте</button>
       </div>
       <div class="place-list" id="placeList"></div>
+    </div>
+  </div>
+
+  <!-- Звук и уведомления на телефон -->
+  <div class="modal-bg" id="alertsModal" role="dialog" aria-modal="true" aria-labelledby="alertsModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="alertsModalTitle">🔔 Оповещения</h2>
+        <button class="close-btn" type="button" data-close="alertsModal" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="push-row">
+        <label for="soundToggle">Звук в приложении</label>
+        <input id="soundToggle" type="checkbox" checked>
+      </div>
+      <p class="hint">Уведомления на телефон приходят, даже если карта закрыта. Нужны Chrome или браузер Xiaomi и версия сайта на GitHub Pages.</p>
+      <p class="hint push-support" id="pushSupportHint" hidden></p>
+      <p class="hint" id="pushGithubLink" hidden>Откройте <a href="https://temavoropaev1993-creator.github.io/klimovoopasnost/" target="_blank" rel="noopener noreferrer">карту на GitHub Pages</a>, установите её на главный экран и включите уведомления там.</p>
+      <fieldset id="pushFieldset">
+        <label class="push-option">
+          <input type="radio" name="pushMode" value="district">
+          <span><strong>Все тревоги района</strong>Любое новое сообщение об угрозе в Климовском районе.</span>
+        </label>
+        <label class="push-option">
+          <input type="radio" name="pushMode" value="nearby">
+          <span><strong>Только рядом с моими точками (⭐)</strong>Присылать, если угроза ближе выбранного радиуса.</span>
+        </label>
+        <div class="push-nearby" id="pushNearbyBox" hidden>
+          <div class="field">
+            <label for="pushRadius">Радиус, км</label>
+            <input id="pushRadius" type="number" min="1" max="30" step="1" value="5" inputmode="numeric">
+          </div>
+        </div>
+        <label class="push-option">
+          <input type="checkbox" id="pushAllClear">
+          <span><strong>Отбой тоже присылать</strong>Сообщать, когда опасность снята.</span>
+        </label>
+        <label class="push-option">
+          <input type="radio" name="pushMode" value="off" checked>
+          <span><strong>Выключено</strong>Не присылать уведомления на телефон.</span>
+        </label>
+      </fieldset>
+      <p class="push-status" id="pushStatus" role="status"></p>
     </div>
   </div>
 
@@ -792,7 +866,7 @@
           <li>Карта носит исключительно справочный и информационный характер и не является официальным источником МЧС, ЕДДС или органов власти.</li>
           <li>Данные могут отображаться с задержкой или неточностями. В случае угрозы в первую очередь ориентируйтесь на сирены, смс-оповещения и официальные каналы.</li>
           <li>Функция «Где я?» определяет координаты только локально в вашем браузере и никуда их не передаёт.</li>
-          <li>«Мои точки» хранятся только в этом браузере и никуда не отправляются. GPS для них не нужен.</li>
+          <li>«Мои точки» хранятся в этом браузере. GPS для них не нужен. Если включить уведомления «рядом с моими точками», координаты этих точек уходят на сервер оповещений вместе с подпиской.</li>
           <li>В сообщениях ЕДДС встречаются сокращения: ГГ — государственная граница, НР — Новый Ропск, СР — Старый Ропск.</li>
         </ul>
       </div>
@@ -817,6 +891,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite">Ссылка скопирована</div>
 
   <script src="./parser.js"></script>
+  <script src="./push.js"></script>
   <script>
     const MAX_ITEMS = 40;
     const LIVE_MAX_ITEMS = 200;
@@ -1098,12 +1173,23 @@
     let soundEnabled = true;
     let audioCtx = null;
     const soundBtn = document.getElementById('soundBtn');
-    soundBtn.onclick = () => {
-      soundEnabled = !soundEnabled;
+    function applySoundEnabled(next) {
+      soundEnabled = !!next;
+      soundBtn.dataset.sound = soundEnabled ? 'on' : 'off';
       soundBtn.innerHTML = soundEnabled ? '🔔 <span class="lbl">Звук</span>' : '🔕 <span class="lbl">Тихо</span>';
-      soundBtn.setAttribute('aria-label', soundEnabled ? 'Звук оповещений' : 'Звук выключен');
+      soundBtn.setAttribute('aria-label', soundEnabled ? 'Звук и уведомления' : 'Звук выключен, уведомления');
       soundBtn.classList.toggle('off', !soundEnabled);
-      unlockAudio();
+      const soundToggle = document.getElementById('soundToggle');
+      if (soundToggle) soundToggle.checked = soundEnabled;
+      if (soundEnabled) unlockAudio();
+    }
+    window.klimovoSetSoundEnabled = applySoundEnabled;
+    soundBtn.onclick = () => {
+      if (window.KlimovoPush && typeof KlimovoPush.openSettings === 'function') {
+        KlimovoPush.openSettings();
+        return;
+      }
+      applySoundEnabled(!soundEnabled);
     };
     function unlockAudio() {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1531,6 +1617,7 @@
       renderSavedPlacesOnMap();
       renderPlaceList();
       updatePersonalStatus(true);
+      if (window.KlimovoPush && typeof KlimovoPush.syncPoints === 'function') KlimovoPush.syncPoints();
       if (map) map.setCenter(coords, 15, { duration: 300 });
     }
 
@@ -1572,6 +1659,7 @@
       renderSavedPlacesOnMap();
       renderPlaceList();
       updatePersonalStatus(false);
+      if (window.KlimovoPush && typeof KlimovoPush.syncPoints === 'function') KlimovoPush.syncPoints();
     }
 
     function renderSavedPlacesOnMap() {
@@ -2668,6 +2756,7 @@
       recomputeOverallStatus();
       markFeedUpdated(Date.now(), feedMode === 'demo' ? 'demo' : 'live');
       liveReady = true;
+      focusPostFromQuery();
       if (firstPaint) {
         const firstMapped = (parsed.active || []).find(z => !z.unnamed && z.lat != null);
         if (firstMapped) focusDemoAlert(liveAlertFromZone(firstMapped));
@@ -2780,6 +2869,34 @@
     function registerAppWorker() {
       if (!('serviceWorker' in navigator)) return;
       navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    let focusedPostFromQuery = false;
+    function klimovoFocusPost(id) {
+      const want = String(id || '');
+      if (!want) return false;
+      const card = panel.querySelector('.alert[data-feed-id="' + want.replace(/"/g, '') + '"]');
+      if (!card) return false;
+      card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      card.classList.add('new');
+      if (typeof card.focus === 'function') card.focus();
+      return true;
+    }
+    window.klimovoFocusPost = klimovoFocusPost;
+    function focusPostFromQuery() {
+      if (focusedPostFromQuery) return;
+      let postId = '';
+      try { postId = new URLSearchParams(location.search).get('post') || ''; } catch (e) { postId = ''; }
+      if (!postId) return;
+      if (klimovoFocusPost(postId)) focusedPostFromQuery = true;
+    }
+
+    if (window.KlimovoPush && typeof KlimovoPush.init === 'function') {
+      KlimovoPush.init({
+        getPlaces: function () { return savedPlaces; },
+        openModal: openModal,
+        closeModal: closeModal
+      });
     }
 
     function boot() {
