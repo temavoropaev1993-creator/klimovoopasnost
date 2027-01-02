@@ -1086,7 +1086,8 @@ describe('history merge, daily summary and replay', () => {
       stored.fetchedAt = body.fetchedAt;
       return { ok: true, status: 200, json: async () => ({}) };
     };
-    const freshHtml = fixtureHtml.replace(/2026-12-2[78]/g, '2026-12-31');
+    const freshDay = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const freshHtml = fixtureHtml.replace(/2026-12-2[78]/g, freshDay);
     const maxFetch = async () => ({ ok: true, status: 200, text: async () => freshHtml });
     const context = { token: { access_token: 'test-iam-token' } };
 
