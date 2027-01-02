@@ -661,8 +661,23 @@
     return false;
   }
 
+  // «Фиксаций нет» / «отбой» снимают тревогу только без оговорок.
+  // Если следом остаются активность ФПВ, «на волокне», стоп или ограничение
+  // передвижения, это действующее предупреждение, а не местный отбой.
+  function hasContinuingThreatCue(textNorm) {
+    const hay = String(textNorm || '');
+    if (!hay) return false;
+    if (isStopWheels(hay) || isRestrictMovement(hay) || isZhdun(hay)) return true;
+    if (/уйти с улиц/.test(hay)) return true;
+    if (/активност/.test(hay)) return true;
+    if (/на волокн/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])(?:идет|летит|кружит|движется)(?:$|[^а-я0-9])/.test(hay)) return true;
+    return false;
+  }
+
   function isFullAllClear(textNorm, db) {
     if (isMissileText(textNorm)) return false;
+    if (hasContinuingThreatCue(textNorm)) return false;
     if (hasOtboy(textNorm)) return true;
     if (hasCalmWord(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
     if (hasNoFixationPhrase(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
@@ -682,6 +697,7 @@
   function isLocalAllClear(textNorm, db) {
     if (isMissileText(textNorm)) return false;
     if (hasOtboy(textNorm)) return false;
+    if (hasContinuingThreatCue(textNorm)) return false;
     if (hasCalmWord(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
     if (hasNoFixationPhrase(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
     return false;
@@ -875,7 +891,7 @@
   function threatTypeOf(textNorm, post, db) {
     if (isForwardedRegional(post, textNorm)) return 'info';
     if (isCorrection(textNorm)) return 'correction';
-    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !isMissileText(textNorm))) return 'all_clear';
+    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !isMissileText(textNorm) && !hasContinuingThreatCue(textNorm))) return 'all_clear';
     if (isLocalAllClear(textNorm, db)) return 'all_clear_local';
     if (isFpvRedClear(textNorm)) return 'all_clear_local';
     if (isStrikeClear(textNorm)) return 'strike';

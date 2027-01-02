@@ -2693,3 +2693,80 @@ describe('трасса между пунктами остаётся дорожн
     assert.equal(cleared.active.length, 0);
   });
 });
+
+describe('2 Jan: фиксаций нет with remaining FPV activity is a warning', () => {
+  const LIVE_CAVEAT = 'Н. Ропск и Крапивна в данный момент фиксаций нет, но имеется активность фпв на волокне, ограничить передвижение в этих направлениях';
+
+  it('treats the 15:34 EDDS caveat as an active warning for Новый Ропск and Крапивна', () => {
+    assert.equal(parser.threatTypeOf(LIVE_CAVEAT, { text: LIVE_CAVEAT }, places), 'fpv');
+    assert.deepEqual(
+      parser.matchPlaces(LIVE_CAVEAT, places).map((place) => place.id).sort(),
+      ['krapivna', 'novy-ropsk']
+    );
+
+    const state = parser.parsePosts([
+      { id: 'caveat-1', text: LIVE_CAVEAT, createdAt: '2027-01-02T12:34:50.545Z' }
+    ], places, { now: '2027-01-02T12:40:00.000Z' });
+    assert.equal(state.feedItems[0].kind, 'fpv');
+    assert.equal(state.feedItems[0].localClear, false);
+    assert.equal(state.feedItems[0].allClear, false);
+    assert.equal(state.allClear, false);
+    assert.equal(state.activeZones.some((zone) => zone.placeId === 'novy-ropsk'), true);
+    assert.equal(state.activeZones.some((zone) => zone.placeId === 'krapivna'), true);
+  });
+
+  it('does not treat similar caveat phrasing as a local or full all-clear', () => {
+    [
+      'Крапивна фиксаций нет, но имеется активность фпв',
+      'Новый Ропск пока фиксации нет, ограничить передвижение',
+      'фиксаций нет, но ФПВ на волокне в Крапивне',
+      'Отбой, но ограничить передвижение в сторону Нового Ропска'
+    ].forEach((text) => {
+      const kind = parser.threatTypeOf(text, { text }, places);
+      assert.equal(kind, 'fpv', text + ' -> ' + kind);
+    });
+  });
+
+  it('still treats a plain no-fixation phrase as a full all-clear', () => {
+    [
+      'фиксаций нет',
+      'Пока фиксации нет',
+      'На данный момент фиксации ФПВ нет.',
+      'На данный момент нет фиксаций ФПВ.'
+    ].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, { text }, places), 'all_clear', text);
+      const state = parser.parsePosts([
+        { id: 'plain-threat', text: 'ФПВ в Крапивне', createdAt: '2027-01-02T12:00:00.000Z' },
+        { id: 'plain-clear', text, createdAt: '2027-01-02T12:05:00.000Z' }
+      ], places, { now: '2027-01-02T12:06:00.000Z' });
+      assert.equal(state.feedItems[0].kind, 'all_clear', text);
+      assert.equal(state.allClear, true, text);
+      assert.equal(state.active.length, 0, text);
+    });
+  });
+
+  it('still treats «ФПВ Отбой» as a full all-clear', () => {
+    ['ФПВ Отбой', 'ФПВ отбой......', 'Отбой ФПВ'].forEach((text) => {
+      assert.equal(parser.threatTypeOf(text, { text }, places), 'all_clear', text);
+      const state = parser.parsePosts([
+        { id: 'fpv-threat', text: 'ФПВ в Сачковичах', createdAt: '2027-01-02T12:00:00.000Z' },
+        { id: 'fpv-clear', text, createdAt: '2027-01-02T12:05:00.000Z' }
+      ], places, { now: '2027-01-02T12:06:00.000Z' });
+      assert.equal(state.feedItems[0].kind, 'all_clear', text);
+      assert.equal(state.allClear, true, text);
+      assert.equal(state.active.length, 0, text);
+    });
+  });
+
+  it('still treats a named no-fixation phrase without caveats as a local all-clear', () => {
+    assert.equal(parser.threatTypeOf('Пока фиксации нет в Крапивне', { text: 'Пока фиксации нет в Крапивне' }, places), 'all_clear_local');
+    const state = parser.parsePosts([
+      { id: 'loc-1', text: 'ФПВ в Крапивне', createdAt: '2027-01-02T12:00:00.000Z' },
+      { id: 'loc-2', text: 'ФПВ в Сачковичах', createdAt: '2027-01-02T12:01:00.000Z' },
+      { id: 'loc-3', text: 'Пока фиксации нет в Крапивне', createdAt: '2027-01-02T12:02:00.000Z' }
+    ], places, { now: '2027-01-02T12:03:00.000Z' });
+    assert.equal(state.feedItems[0].kind, 'all_clear_local');
+    assert.equal(state.active.some((zone) => zone.placeId === 'krapivna'), false);
+    assert.equal(state.active.some((zone) => zone.placeId === 'sachkovichi'), true);
+  });
+});
