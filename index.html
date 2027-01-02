@@ -191,6 +191,10 @@
     }
     .status.medium { background: rgba(255,167,38,.12); color: var(--medium); border-color: rgba(255,167,38,.35); }
     .status.safe { background: rgba(67,196,99,.12); color: var(--low); border-color: rgba(67,196,99,.35); }
+    .status.stale {
+      background: var(--card2); color: var(--muted); border-color: var(--line);
+    }
+    .status.stale .dot::after { animation: none; }
     .status.loading { background: var(--card2); color: var(--muted); border-color: var(--line); }
     .status.loading .dot::after { animation: none; }
     .missile-banner {
@@ -238,6 +242,13 @@
     .freshness.offline {
       color: var(--high); border-color: rgba(255,77,79,.4); background: rgba(255,77,79,.12);
     }
+    .stale-banner {
+      display: none; padding: 8px 10px; border-radius: 11px;
+      background: rgba(255,193,7,.16); color: #f5d76e; border: 1px solid rgba(255,193,7,.5);
+      font-size: 12px; font-weight: 800; line-height: 1.3;
+    }
+    html[data-theme="light"] .stale-banner { color: #7a5b00; background: #fff4cc; border-color: #e0b000; }
+    .stale-banner.show { display: block; }
     .theme-btn { min-width: 40px; padding: 6px 8px; font-size: 11px; }
     .status.untrusted.safe {
       outline: 2px dashed var(--medium); outline-offset: 1px;
@@ -450,6 +461,23 @@
     .badge.medium { background: rgba(255,167,38,.15); color: var(--medium); }
     .badge.low { background: rgba(67,196,99,.15); color: var(--low); }
     .badge.info { background: rgba(77,163,255,.15); color: var(--blue); }
+    .badge.unparsed {
+      background: rgba(154,164,178,.16); color: var(--muted); border: 1px solid var(--line);
+      cursor: pointer; font: inherit; font-size: 0.625rem; font-weight: 800;
+    }
+    .unparsed-words {
+      display: none; margin: 0 0 6px; font-size: 0.75rem; color: var(--muted); line-height: 1.35;
+    }
+    .unparsed-words.show { display: block; }
+    .unparsed-feed { margin: 0; padding-left: 18px; }
+    .unparsed-feed li + li { margin-top: 6px; }
+    .unparsed-feed a { color: var(--blue); }
+    details.guide-unparsed { padding: 0; }
+    details.guide-unparsed > summary {
+      cursor: pointer; font-size: 0.875rem; font-weight: 800; list-style: none;
+    }
+    details.guide-unparsed > summary::-webkit-details-marker { display: none; }
+    details.guide-unparsed[open] > summary { margin-bottom: 8px; }
     .type-badge {
       font-size: 0.625rem; font-weight: 800; padding: 3px 7px; border-radius: 6px;
       background: var(--type-bg); color: var(--type-fg); border: 1px solid var(--type-line);
@@ -650,6 +678,7 @@
 
   <div class="bars">
     <div class="status loading" id="status"><span class="dot"></span><span id="statusText">Загрузка…</span></div>
+    <div class="stale-banner" id="staleBanner" role="status" aria-live="polite"></div>
     <div class="missile-banner" id="missileBanner" role="status" aria-live="polite">
       <span>Ракетная опасность по области</span>
       <span class="missile-time" id="missileTime"></span>
@@ -786,6 +815,12 @@
         </ul>
       </div>
 
+      <details class="guide-card guide-unparsed" id="unparsedPanel">
+        <summary>Неразобранные сообщения</summary>
+        <p class="hint" id="unparsedEmpty">В загруженной истории таких сообщений нет.</p>
+        <ul class="unparsed-feed" id="unparsedList"></ul>
+      </details>
+
       <div class="guide-card" id="usloviya" style="border-left-color:var(--blue)">
         <h3>ℹ️ Условия использования</h3>
         <ul>
@@ -837,7 +872,7 @@
     const FEED_SNAPSHOT = 'klimovo_feed_snapshot';
     const LEGEND_STORAGE = 'klimovo_legend_open';
     const EDDS_CHANNEL_URL = 'https://max.ru/channel_eddsklim';
-    const STALE_MS = 10 * 60 * 1000;
+    const STALE_MS = 5 * 60 * 1000;
     const SAVED_NEAR_M = 1500;
 
     const LEVEL_NAME = { high: 'ВЫСОКАЯ', medium: 'СРЕДНЯЯ', low: 'ОТБОЙ' };
@@ -1009,11 +1044,23 @@
     let liveKnownIds = new Set();
     let liveReady = false;
     let liveWarning = '';
+    let sourceFetchFailed = false;
+    let lastLivePayload = null;
     function formatAge(ms) {
-      if (ms < 45000) return 'только что';
+      if (ms < 60000) return 'меньше минуты назад';
       const min = Math.max(1, Math.round(ms / 60000));
       if (min < 60) return min + ' мин назад';
       return Math.round(min / 60) + ' ч назад';
+    }
+    function sourceAgeMs() {
+      return lastUpdatedAt ? Date.now() - lastUpdatedAt : null;
+    }
+    function isSourceStale() {
+      if (feedMode !== 'live') return false;
+      if (navigator.onLine === false) return true;
+      if (sourceFetchFailed) return true;
+      const age = sourceAgeMs();
+      return age != null && age > STALE_MS;
     }
     function persistFeedSnapshot() {
       writeStorage(FEED_SNAPSHOT, JSON.stringify({
@@ -1024,19 +1071,26 @@
     }
     function renderFreshness() {
       const offline = navigator.onLine === false;
-      const age = lastUpdatedAt ? Date.now() - lastUpdatedAt : null;
-      const stale = age != null && age > STALE_MS;
+      const age = sourceAgeMs();
+      const stale = isSourceStale();
+      const banner = document.getElementById('staleBanner');
       freshnessEl.classList.toggle('offline', offline);
       freshnessEl.classList.toggle('warn', !offline && stale);
       const statusNode = document.getElementById('status');
       if (statusNode) statusNode.classList.toggle('untrusted', offline || stale);
+      if (banner) {
+        if (feedMode === 'live' && (offline || stale)) {
+          banner.textContent = offline
+            ? 'Нет интернета'
+            : '⚠️ Нет связи с источником — данные могут быть устаревшими';
+          banner.classList.add('show');
+        } else {
+          banner.textContent = '';
+          banner.classList.remove('show');
+        }
+      }
       if (offline) {
-        freshnessEl.textContent = 'Нет связи · данные могли устареть';
-      } else if (stale) {
-        freshnessEl.textContent = 'Данные старше 10 мин — проверьте канал ЕДДС';
-      } else if (liveWarning) {
-        freshnessEl.classList.add('warn');
-        freshnessEl.textContent = liveWarning;
+        freshnessEl.textContent = 'Нет интернета';
       } else if (!lastUpdatedAt) {
         freshnessEl.textContent = feedMode === 'demo' ? 'Демо-лента · ожидание сообщений' : 'Ожидание обновления';
       } else {
@@ -1046,8 +1100,8 @@
     }
     function markFeedUpdated(ts, mode) {
       if (mode === 'live' || mode === 'demo') feedMode = mode;
-      lastUpdatedAt = typeof ts === 'number' ? ts : (ts ? Date.parse(ts) : Date.now());
-      if (!Number.isFinite(lastUpdatedAt)) lastUpdatedAt = Date.now();
+      const parsed = typeof ts === 'number' ? ts : (ts ? Date.parse(ts) : NaN);
+      if (Number.isFinite(parsed)) lastUpdatedAt = parsed;
       persistFeedSnapshot();
       renderFreshness();
     }
@@ -1783,8 +1837,9 @@
             { strokeColor: '#43c463', strokeWidth: 3, fillColor: 'rgba(67,196,99,0.35)' });
           map.geoObjects.add(safeCircle);
         }
-        statusEl.className = 'status safe';
-        statusText.textContent = 'ОТБОЙ — опасности нет';
+        const staleNow = isSourceStale();
+        statusEl.className = staleNow ? 'status stale' : 'status safe';
+        statusText.textContent = staleNow ? 'ОТБОЙ — опасности нет · данные устарели' : 'ОТБОЙ — опасности нет';
       } else if (hasUnnamed && !activeZones.length) {
         statusEl.className = hasHigh ? 'status' : 'status medium';
         statusText.textContent = 'Угроза в районе (место не определено)';
@@ -2031,14 +2086,17 @@
       div.setAttribute('role', 'button');
       if (a.id) div.dataset.feedId = String(a.id);
       const badgeText = a.allClear ? (a.dashClear ? 'ОТБОЙ' : 'ОТБОЙ ОПАСНОСТИ') : (a.fpvRedClear ? 'ОТБОЙ' : (a.strikeClear || a.kind === 'strike' ? 'Сработал' : (a.localClear || a.kind === 'all_clear_local' ? 'Отбой (местный)' : (infoNotice ? 'ИНФОРМАЦИЯ' : (a.threatType === 'info' || a.kind === 'info' ? 'СВОДКА' : LEVEL_NAME[a.level])))));
+      const unknownWords = Array.isArray(a.unknownWords) ? a.unknownWords.filter(Boolean) : [];
       div.innerHTML = `
         <div class="alert-top">
           <span class="badge ${infoNotice ? 'info' : a.level}">${badgeText}</span>
           <span class="type-badge ${type.id}">${type.icon} ${escapeHtml(type.label)}</span>
           <span class="place">${escapeHtml(a.place)}</span>
           ${unknown ? '<span class="ttl-chip place-chip">место не определено</span>' : ''}
+          ${a.unparsed ? '<button class="badge unparsed" type="button">? не разобрано</button>' : ''}
           ${ttlLabel && a.ttlGone ? `<span class="ttl-chip gone">${escapeHtml(ttlLabel)}</span>` : ''}
         </div>
+        ${a.unparsed ? `<div class="unparsed-words">${unknownWords.length ? 'Неясные слова: ' + escapeHtml(unknownWords.join(', ')) : 'Сообщение разобрано не полностью'}</div>` : ''}
         <div class="text">${escapeHtml(a.text)}</div>
         <div class="meta">
           <span>${escapeHtml(a.time)} • ${escapeHtml(a.source)}</span>
@@ -2048,6 +2106,14 @@
       const ttlEl = div.querySelector('.ttl-chip:not(.place-chip)');
       const sourceLink = div.querySelector('.source-link');
       const cardShare = div.querySelector('.card-share');
+      const unparsedBtn = div.querySelector('.badge.unparsed');
+      const unparsedWordsEl = div.querySelector('.unparsed-words');
+      if (unparsedBtn && unparsedWordsEl) {
+        unparsedBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          unparsedWordsEl.classList.toggle('show');
+        });
+      }
       sourceLink.addEventListener('click', e => e.stopPropagation());
       cardShare.addEventListener('click', e => {
         e.stopPropagation();
@@ -2179,6 +2245,28 @@
       }
     }
 
+    function renderUnparsedList(feedItems) {
+      const list = document.getElementById('unparsedList');
+      const empty = document.getElementById('unparsedEmpty');
+      if (!list) return;
+      const items = (feedItems || []).filter((item) => item && item.unparsed);
+      list.innerHTML = '';
+      if (empty) empty.style.display = items.length ? 'none' : '';
+      items.forEach((item) => {
+        const li = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = item.url || EDDS_CHANNEL_URL;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        const words = Array.isArray(item.unknownWords) && item.unknownWords.length
+          ? ' (' + item.unknownWords.join(', ') + ')'
+          : '';
+        link.textContent = (item.time ? item.time + ' · ' : '') + String(item.text || '').replace(/\s+/g, ' ').slice(0, 140) + words;
+        li.appendChild(link);
+        list.appendChild(li);
+      });
+    }
+
     function renderDaySummary(parsed) {
       const el = document.getElementById('daySummary');
       if (!el) return;
@@ -2211,13 +2299,16 @@
         await loadStopRoads();
         const texts = String(text || '').split('||').map((part) => part.trim()).filter(Boolean);
         const now = Date.now();
-        const parsed = KlimovoParser.parsePosts(texts.map((item, idx) => ({
-          id: 'preview-' + (idx + 1),
-          text: item,
-          createdAt: new Date(now - (texts.length - idx) * 1000).toISOString()
-        })), placesDb);
-        await resolveFallbackStopRoads(parsed);
-        applyLiveState({ fetchedAt: new Date().toISOString(), posts: [] }, parsed, { announceNew: false });
+        const previewPayload = {
+          fetchedAt: new Date().toISOString(),
+          posts: texts.map((item, idx) => ({
+            id: 'preview-' + (idx + 1),
+            text: item,
+            createdAt: new Date(now - (texts.length - idx) * 1000).toISOString()
+          }))
+        };
+        const parsed = await parseLivePayload(previewPayload);
+        applyLiveState(previewPayload, parsed, { announceNew: false });
         const zone = (parsed.active || [])[0];
         if (texts.length > 1) fitDemoBounds(0);
         else if (zone) focusDemoAlert(liveAlertFromZone(zone));
@@ -2246,7 +2337,8 @@
     }
 
     const STOP_ROAD_CACHE_PREFIX = 'klimovo-stop-road:';
-    let stopRoadsLoaded = false;
+    const loadedStopRoadShards = new Set();
+    const stopRoadShardPromises = {};
 
     function stopRoadPairKey(idA, idB) {
       return [String(idA || ''), String(idB || '')].sort().join('|');
@@ -2254,17 +2346,53 @@
 
     async function loadStopRoads() {
       await loadPlacesDb();
-      if (stopRoadsLoaded) return placesDb.stopRoads || {};
-      stopRoadsLoaded = true;
-      try {
-        const res = await fetch('./data/klimovo-stop-roads.json', { cache: 'force-cache' });
-        if (!res.ok) throw new Error('stop roads http ' + res.status);
-        const data = await res.json();
-        placesDb.stopRoads = data && data.pairs && typeof data.pairs === 'object' ? data.pairs : {};
-      } catch (e) {
-        placesDb.stopRoads = placesDb.stopRoads || {};
-      }
+      if (!placesDb.stopRoads) placesDb.stopRoads = {};
       return placesDb.stopRoads;
+    }
+
+    async function loadStopRoadShard(shardId) {
+      if (!shardId || loadedStopRoadShards.has(shardId)) return;
+      if (stopRoadShardPromises[shardId]) return stopRoadShardPromises[shardId];
+      stopRoadShardPromises[shardId] = (async () => {
+        try {
+          const res = await fetch('./data/roads/' + encodeURIComponent(shardId) + '.json', { cache: 'force-cache' });
+          if (!res.ok) throw new Error('road shard http ' + res.status);
+          const data = await res.json();
+          if (!placesDb.stopRoads) placesDb.stopRoads = {};
+          if (window.KlimovoParser && KlimovoParser.mergeStopRoadPairs) {
+            KlimovoParser.mergeStopRoadPairs(placesDb.stopRoads, data && data.pairs);
+          } else if (data && data.pairs) {
+            Object.assign(placesDb.stopRoads, data.pairs);
+          }
+        } catch (e) {}
+        loadedStopRoadShards.add(shardId);
+      })();
+      return stopRoadShardPromises[shardId];
+    }
+
+    async function loadStopRoadsForState(parsed) {
+      await loadStopRoads();
+      const keys = (window.KlimovoParser && KlimovoParser.collectStopRoadKeys)
+        ? KlimovoParser.collectStopRoadKeys(parsed)
+        : [];
+      const shardIds = Array.from(new Set(keys.map((key) => (
+        window.KlimovoParser && KlimovoParser.stopRoadShardId ? KlimovoParser.stopRoadShardId(key) : String(key).split('|')[0]
+      )).filter(Boolean)));
+      await Promise.all(shardIds.map(loadStopRoadShard));
+      return placesDb.stopRoads;
+    }
+
+    async function parseLivePayload(payload) {
+      let parsed = KlimovoParser.parseFeed(payload, placesDb);
+      const needed = (window.KlimovoParser && KlimovoParser.collectStopRoadKeys)
+        ? KlimovoParser.collectStopRoadKeys(parsed)
+        : [];
+      if (needed.length) {
+        await loadStopRoadsForState(parsed);
+        parsed = KlimovoParser.parseFeed(payload, placesDb);
+      }
+      await resolveFallbackStopRoads(parsed);
+      return parsed;
     }
 
     function readCachedStopRoad(key) {
@@ -2464,6 +2592,22 @@
           const nextPath = Array.isArray(z.roadPath) ? z.roadPath : null;
           const prevPath = Array.isArray(existing.path) ? existing.path : null;
           const pathChanged = !!(nextPath && (!prevPath || nextPath.length !== prevPath.length || nextPath[0][0] !== prevPath[0][0] || nextPath[nextPath.length - 1][1] !== prevPath[prevPath.length - 1][1]));
+          if (pathChanged && existing.line && existing.line.geometry && typeof existing.line.geometry.setCoordinates === 'function') {
+            existing.line.geometry.setCoordinates(nextPath);
+            if (existing.lineOutline && existing.lineOutline.geometry) existing.lineOutline.geometry.setCoordinates(nextPath);
+            existing.path = nextPath;
+            existing.lat = z.lat;
+            existing.lon = z.lon;
+            if (existing.marker && existing.marker.geometry && nextPath.length) {
+              existing.marker.geometry.setCoordinates(nextPath[Math.floor(nextPath.length / 2)]);
+            }
+            try {
+              existing.line.options.set('strokeStyle', z.roadFallback ? 'dash' : (existing.ambush ? 'dash' : 'solid'));
+            } catch (e) {}
+            existing.level = z.level || existing.level;
+            existing.place = z.place || existing.place;
+            return;
+          }
           if (pathChanged) {
             removeZone(existing, 'обновление маршрута');
             liveZoneKeys.delete(key);
@@ -2526,6 +2670,8 @@
         lon: item.lon,
         unnamed: !!item.unnamed,
         districtThreat: !!item.districtThreat,
+        unparsed: !!item.unparsed,
+        unknownWords: Array.isArray(item.unknownWords) ? item.unknownWords : [],
         append: true,
         keepScroll: true,
         ttlGone
@@ -2597,7 +2743,8 @@
         const placeEl = card.querySelector('.place');
         const stale = (textEl && textEl.textContent !== String(item.text || ''))
           || (placeEl && placeEl.textContent !== String(item.place || ''))
-          || (!!(item.dashClear || item.fpvRedClear) !== card.classList.contains('dash-clear'));
+          || (!!(item.dashClear || item.fpvRedClear) !== card.classList.contains('dash-clear'))
+          || (!!item.unparsed !== !!card.querySelector('.badge.unparsed'));
         if (stale) {
           card.remove();
           knownCards.delete(feedItemId(item));
@@ -2661,12 +2808,15 @@
       const announceNew = !!(opts && opts.announceNew);
       const firstPaint = !liveReady;
       lastLiveFeedItems = parsed.feedItems || [];
+      lastLivePayload = payload || lastLivePayload;
       syncLiveZones(parsed, announceNew);
       renderLiveCards(lastLiveFeedItems, announceNew);
+      renderUnparsedList(lastLiveFeedItems);
       renderDaySummary(parsed);
       renderMissileBanner(parsed.missileAlert || null);
       recomputeOverallStatus();
-      markFeedUpdated(Date.now(), feedMode === 'demo' ? 'demo' : 'live');
+      if (feedMode === 'demo') markFeedUpdated(payload && payload.fetchedAt ? payload.fetchedAt : Date.now(), 'demo');
+      else renderFreshness();
       liveReady = true;
       if (firstPaint) {
         const firstMapped = (parsed.active || []).find(z => !z.unnamed && z.lat != null);
@@ -2680,9 +2830,10 @@
         const cached = JSON.parse(readStorage(LIVE_CACHE_KEY) || 'null');
         if (!cached || !cached.payload || !window.KlimovoParser) return false;
         await loadStopRoads();
-        const parsed = KlimovoParser.parseFeed(cached.payload, placesDb);
-        await resolveFallbackStopRoads(parsed);
+        const parsed = await parseLivePayload(cached.payload);
         liveWarning = 'Показаны последние сохранённые сообщения · нет свежего ответа ленты';
+        sourceFetchFailed = true;
+        if (cached.payload && cached.payload.fetchedAt) markFeedUpdated(cached.payload.fetchedAt, 'live');
         applyLiveState(cached.payload, parsed, { announceNew: false });
         return true;
       } catch (e) {
@@ -2712,29 +2863,43 @@
         await loadStopRoads();
         let payload;
         let historyFallback = false;
+        let proxyPayload = null;
         try {
           payload = await fetchFeedPayload(primaryUrl);
         } catch (primaryErr) {
           if (historyUrl && feedUrl && historyUrl !== feedUrl) {
             payload = await fetchFeedPayload(feedUrl);
+            proxyPayload = payload;
             historyFallback = true;
           } else {
             throw primaryErr;
           }
         }
         if (!window.KlimovoParser) throw new Error('parser unavailable');
-        const parsed = KlimovoParser.parseFeed(payload, placesDb);
-        await resolveFallbackStopRoads(parsed);
-        writeStorage(LIVE_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), payload }));
+        if (feedUrl && (!proxyPayload || historyUrl)) {
+          try {
+            proxyPayload = proxyPayload || await fetchFeedPayload(feedUrl);
+          } catch (proxyErr) {
+            proxyPayload = null;
+          }
+        }
+        const freshnessPayload = proxyPayload || payload;
+        const sourceTs = freshnessPayload && freshnessPayload.fetchedAt ? freshnessPayload.fetchedAt : null;
+        sourceFetchFailed = !!(feedUrl && historyUrl && !proxyPayload) || !!(freshnessPayload && freshnessPayload.stale);
+        if (sourceTs) markFeedUpdated(sourceTs, 'live');
+        const parsed = await parseLivePayload(payload);
+        writeStorage(LIVE_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), payload: Object.assign({}, payload, { fetchedAt: sourceTs || payload.fetchedAt }) }));
         liveWarning = historyFallback
           ? 'История из бакета недоступна · показана живая лента функции'
           : (payload.stale ? 'Канал MAX отвечает с задержкой · показан кэш прокси' : '');
         applyLiveState(payload, parsed, { announceNew: liveReady });
       } catch (e) {
+        sourceFetchFailed = true;
         liveWarning = lastUpdatedAt
           ? 'Живая лента временно недоступна · показаны последние полученные сообщения'
           : 'Не удалось получить живую ленту ЕДДС. Проверьте адрес прокси или истории.';
         if (!liveReady) await restoreLiveCache();
+        recomputeOverallStatus();
         renderFreshness();
       } finally {
         liveFetchInFlight = false;

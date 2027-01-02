@@ -7,6 +7,8 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const PLACES_PATH = path.join(ROOT, 'data', 'klimovo-places.json');
 const OUT_PATH = path.join(ROOT, 'data', 'klimovo-stop-roads.json');
+const SHARD_DIR = path.join(ROOT, 'data', 'roads');
+const { writeShards } = require('./split-stop-roads.js');
 const MAX_KM = 20;
 const KLIMOVO_MAX_KM = 40;
 const SIMPLIFY_M = 20;
@@ -130,10 +132,27 @@ async function fetchRoute(from, to) {
   throw new Error('OSRM failed');
 }
 
+function loadExistingPairs() {
+  if (fs.existsSync(OUT_PATH)) {
+    return JSON.parse(fs.readFileSync(OUT_PATH, 'utf8'));
+  }
+  const indexPath = path.join(SHARD_DIR, 'index.json');
+  if (!fs.existsSync(indexPath)) return { pairs: {} };
+  const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  const pairs = {};
+  (index.shards || []).forEach((shardId) => {
+    const shardPath = path.join(SHARD_DIR, shardId + '.json');
+    if (!fs.existsSync(shardPath)) return;
+    const shard = JSON.parse(fs.readFileSync(shardPath, 'utf8'));
+    Object.assign(pairs, shard && shard.pairs ? shard.pairs : {});
+  });
+  return Object.assign({}, index, { pairs });
+}
+
 async function main() {
   const db = JSON.parse(fs.readFileSync(PLACES_PATH, 'utf8'));
   const settlements = (db.places || []).filter((p) => (p.kind === 'settlement' || p.kind === 'direction') && p.lat != null && p.lon != null);
-  const existing = fs.existsSync(OUT_PATH) ? JSON.parse(fs.readFileSync(OUT_PATH, 'utf8')) : { pairs: {} };
+  const existing = loadExistingPairs();
   const pairs = existing.pairs && typeof existing.pairs === 'object' ? existing.pairs : {};
 
   const todo = [];
@@ -180,7 +199,7 @@ async function main() {
           encoding: 'polyline5',
           pairs
         };
-        fs.writeFileSync(OUT_PATH, JSON.stringify(payload));
+        writeShards(payload);
         console.log('progress', done + '/' + todo.length, 'failed', failed, 'pairs', Object.keys(pairs).length);
       }
       await sleep(80);
@@ -197,9 +216,9 @@ async function main() {
     encoding: 'polyline5',
     pairs
   };
-  fs.writeFileSync(OUT_PATH, JSON.stringify(payload));
-  const bytes = fs.statSync(OUT_PATH).size;
-  console.log('wrote', OUT_PATH, 'pairs', Object.keys(pairs).length, 'bytes', bytes, 'failed', failed);
+  const index = writeShards(payload);
+  if (fs.existsSync(OUT_PATH)) fs.unlinkSync(OUT_PATH);
+  console.log('wrote', SHARD_DIR, 'shards', index.shards.length, 'pairs', Object.keys(pairs).length, 'failed', failed);
 }
 
 main().catch((err) => {
