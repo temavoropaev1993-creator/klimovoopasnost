@@ -6,6 +6,7 @@ const SHELL = [
   './config.js',
   './parser.js',
   './data/klimovo-places.json',
+  './data/roads/index.json',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

@@ -720,6 +720,155 @@
     return leftoverPlaceTokens(textNorm, db).length > 0;
   }
 
+  const THREATISH_RE = /(?:фпв|fpv|дрон|дартс|бпла|ждун|стоп|внимание|направлен|в\s+сторон|ушел|ушла|ушли|ушёл|повернул|трасс|огранич)/;
+
+  const PLACE_LIKE_SUFFIX_RE = /(?:ово|ова|ову|ове|овом|ево|ева|еву|ино|ина|ину|ыно|ск|ска|ске|цк|ичи|ичей|ычи|овк\w*|евк\w*|инк\w*|ихе|иха|уха|щин\w*)$/;
+
+  const PLACE_LIKE_SKIP = {
+    этих: 1, этой: 1, этом: 1, этого: 1, этими: 1,
+    деревней: 1, деревне: 1, деревня: 1, деревни: 1, деревню: 1,
+    проезд: 1, проезда: 1, проезде: 1, закрыт: 1, закрыта: 1, закрыто: 1, закрыты: 1,
+    имеется: 1, активность: 1, предельно: 1, следующих: 1, ремонтных: 1,
+    движении: 1, движение: 1, передвижение: 1, направлении: 1, направлениях: 1,
+    стороне: 1, сторону: 1, районе: 1, району: 1, сейчас: 1, момент: 1
+  };
+
+  function isObviousShortPost(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return true;
+    if (isDashClearText(raw)) return true;
+    const hay = normalizeText(raw);
+    if (!hay) return true;
+    if (hay.length <= 16 && /^(?:отбой|чисто|спокойно|тихо|отбой опасности)$/.test(hay)) return true;
+    return false;
+  }
+
+  function hasThreatishWords(textNorm) {
+    return THREATISH_RE.test(String(textNorm || ''));
+  }
+
+  function threatishWordsIn(textNorm) {
+    const hay = String(textNorm || '');
+    const found = [];
+    const words = ['фпв', 'fpv', 'дрон', 'дартс', 'бпла', 'ждун', 'стоп', 'внимание', 'направление', 'направлении', 'сторону', 'ушел', 'ушла', 'ушли', 'повернул', 'трасса', 'трассе', 'ограничить'];
+    words.forEach((word) => {
+      if (hay.indexOf(normalizeText(word)) >= 0 && found.indexOf(word) < 0) found.push(word);
+    });
+    return found;
+  }
+
+  function cuePlaceTokens(textNorm) {
+    const tokens = tokenizeNorm(textNorm);
+    const cues = {
+      сторону: 1, стороне: 1, сторона: 1, направление: 1, направлении: 1, направлениях: 1,
+      на: 1, в: 1, во: 1, к: 1, ко: 1, у: 1, от: 1, до: 1, из: 1, под: 1, над: 1,
+      возле: 1, около: 1, через: 1
+    };
+    const skipAfterCue = /^(?:деревн|сел[оаеу]|поселк|город)/;
+    const out = [];
+    for (let i = 0; i < tokens.length - 1; i += 1) {
+      if (!cues[tokens[i]]) continue;
+      let nextIndex = i + 1;
+      if (tokens[i] === 'в' && tokens[nextIndex] === 'сторону') nextIndex += 1;
+      if (tokens[nextIndex] && skipAfterCue.test(tokens[nextIndex])) nextIndex += 1;
+      const next = tokens[nextIndex];
+      if (next && next.length >= 5 && out.indexOf(next) < 0) out.push(next);
+    }
+    return out;
+  }
+
+  function isPlaceLikeUnknownToken(token, original, textNorm) {
+    if (!token || token.length < 5) return false;
+    if (PLACE_STOPWORDS[token] || PLACE_LIKE_SKIP[token]) return false;
+    const cues = cuePlaceTokens(textNorm);
+    if (cues.some((cue) => cue === token || cue.indexOf(token) === 0 || token.indexOf(cue) === 0)) return true;
+    if (PLACE_LIKE_SUFFIX_RE.test(token)) return true;
+    return false;
+  }
+
+  function placeLikeUnknownTokens(text, db) {
+    const original = String(text || '');
+    const hay = normalizeText(original);
+    return leftoverPlaceTokens(original, db).filter((token) => isPlaceLikeUnknownToken(token, original, hay));
+  }
+
+  function isRecognizedClearOrNotice(item, post, text, textNorm, db) {
+    if (!item) return true;
+    if (isObviousShortPost(text)) return true;
+    if (item.dashClear || item.allClear || item.localClear || item.strikeClear || item.fpvRedClear) return true;
+    if (item.kind === 'all_clear' || item.kind === 'all_clear_local' || item.kind === 'strike' || item.kind === 'correction') return true;
+    if (item.infoNotice) return true;
+    if (isForwardedRegional(post, textNorm)) return true;
+    if (isInfoServiceNotice(text, textNorm)) return true;
+    return false;
+  }
+
+  function classifyUnparsedPost(item, post, db) {
+    const text = post && post.text != null ? String(post.text) : String((item && (item.originalText || item.text)) || '');
+    const textNorm = normalizeText(text);
+    const unknownWords = [];
+    function addWords(list) {
+      (list || []).forEach((word) => {
+        const value = String(word || '').trim();
+        if (value && unknownWords.indexOf(value) < 0) unknownWords.push(value);
+      });
+    }
+    if (isRecognizedClearOrNotice(item, post, text, textNorm, db)) {
+      return { unparsed: false, unknownWords: [] };
+    }
+    const placeLike = placeLikeUnknownTokens(text, db);
+    const threatish = hasThreatishWords(textNorm);
+    const fellToDefaultInfo = item && item.kind === 'info' && !item.infoNotice;
+    const threatKind = item && (item.kind === 'fpv' || item.kind === 'uav' || item.kind === 'ambush');
+    const noKnownPlace = !!(item && (item.unnamed || item.districtThreat || (!item.placeId && item.lat == null && threatKind)));
+    let unparsed = false;
+    if (fellToDefaultInfo && threatish) {
+      unparsed = true;
+      addWords(threatishWordsIn(textNorm));
+      addWords(placeLike);
+    }
+    if (threatKind && noKnownPlace) {
+      unparsed = true;
+      addWords(placeLike);
+    }
+    if (placeLike.length) {
+      unparsed = true;
+      addWords(placeLike);
+    }
+    return { unparsed: unparsed, unknownWords: unknownWords };
+  }
+
+  function stopRoadShardId(pairKey) {
+    const key = String(pairKey || '');
+    const first = key.split('|')[0];
+    return first || '';
+  }
+
+  function collectStopRoadKeys(state) {
+    const keys = [];
+    const seen = {};
+    function consider(zone) {
+      if (!zone || !zone.roadFrom || !zone.roadTo) return;
+      const key = stopRoadPairKey(zone.roadFrom, zone.roadTo);
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      keys.push(key);
+    }
+    ((state && state.active) || []).forEach(consider);
+    ((state && state.activeRoads) || []).forEach(consider);
+    ((state && state.feedItems) || []).forEach(consider);
+    return keys;
+  }
+
+  function mergeStopRoadPairs(target, pairs) {
+    const out = target && typeof target === 'object' ? target : {};
+    if (!pairs || typeof pairs !== 'object') return out;
+    Object.keys(pairs).forEach((key) => {
+      out[key] = pairs[key];
+    });
+    return out;
+  }
+
   function unknownTokensMatch(a, b) {
     const left = Array.isArray(a) ? a : [];
     const right = Array.isArray(b) ? b : [];
@@ -2513,6 +2662,10 @@
         });
       }
 
+      const unparsedInfo = classifyUnparsedPost(item, post, db);
+      item.unparsed = !!unparsedInfo.unparsed;
+      item.unknownWords = unparsedInfo.unknownWords || [];
+
       postKinds[item.id] = dashClear ? 'all_clear' : (kind === 'correction' ? 'fpv' : kind);
       postTexts[item.id] = textNorm;
       feedChrono.push(item);
@@ -2607,6 +2760,14 @@
     },
     isInfoServiceNotice: function (text) {
       return isInfoServiceNotice(text, normalizeText(text));
-    }
+    },
+    leftoverPlaceTokens: leftoverPlaceTokens,
+    placeLikeUnknownTokens: placeLikeUnknownTokens,
+    classifyUnparsedPost: classifyUnparsedPost,
+    stopRoadPairKey: stopRoadPairKey,
+    stopRoadShardId: stopRoadShardId,
+    collectStopRoadKeys: collectStopRoadKeys,
+    mergeStopRoadPairs: mergeStopRoadPairs,
+    decodeStopRoadPath: decodeStopRoadPath
   };
 });

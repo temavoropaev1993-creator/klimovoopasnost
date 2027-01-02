@@ -10,6 +10,19 @@ const parser = require('../parser.js');
 const places = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'klimovo-places.json'), 'utf8'));
 const fixtureHtml = fs.readFileSync(path.join(__dirname, 'fixtures', 'channel-eddsklim.html'), 'utf8');
 
+function loadAllStopRoadPairs() {
+  const roadsDir = path.join(__dirname, '..', 'data', 'roads');
+  const index = JSON.parse(fs.readFileSync(path.join(roadsDir, 'index.json'), 'utf8'));
+  const pairs = {};
+  (index.shards || []).forEach((shardId) => {
+    const shard = JSON.parse(fs.readFileSync(path.join(roadsDir, shardId + '.json'), 'utf8'));
+    parser.mergeStopRoadPairs(pairs, shard && shard.pairs);
+  });
+  return { index, pairs };
+}
+
+const loadedStopRoads = loadAllStopRoadPairs();
+
 const REAL_MESSAGES = [
   {
     id: '117864222670072080',
@@ -2588,7 +2601,7 @@ describe('31 Dec episode, Mamay road and restrict-movement phrases', () => {
 
 describe('трасса между пунктами остаётся дорожной тревогой даже с ФПВ', () => {
   const LIVE_POST = 'ТРАССА КЛИМОВО -ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!';
-  const stopRoads = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'klimovo-stop-roads.json'), 'utf8'));
+  const stopRoads = { pairs: loadedStopRoads.pairs, klimovoMaxKm: loadedStopRoads.index.klimovoMaxKm };
   const placesWithStopRoads = Object.assign({}, places, { stopRoads: stopRoads.pairs || {} });
 
   function parseHighway(text, extra) {
@@ -2780,7 +2793,7 @@ describe('2 Jan: фиксаций нет with remaining FPV activity is a warnin
 });
 
 describe('direction and road corridors keep circles and add the stretch', () => {
-  const stopRoads = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'klimovo-stop-roads.json'), 'utf8'));
+  const stopRoads = { pairs: loadedStopRoads.pairs };
   const placesWithStopRoads = Object.assign({}, places, { stopRoads: stopRoads.pairs || {} });
 
   function roadBetween(state, idA, idB) {
@@ -3018,5 +3031,110 @@ describe('матрица отбоя: фиксации, спокойствие и
     assert.equal(state.statusLevel, 'low');
     assert.equal(state.active.length, 0);
     assert.equal(state.districtThreats.length, 0);
+  });
+});
+
+describe('флаг неразобранных сообщений', () => {
+  function parseOne(text) {
+    return parser.parsePosts([
+      { id: 'u1', text, createdAt: '2027-01-02T12:00:00.000Z', link: 'https://max.ru/channel_eddsklim/test' }
+    ], places, { now: '2027-01-02T12:01:00.000Z' }).feedItems[0];
+  }
+
+  it('не помечает короткие отбои, тире и служебные объявления', () => {
+    ['Отбой', '-', 'Чисто', 'спокойно', 'На данный момент нет фиксаций ФПВ.'].forEach((text) => {
+      const item = parseOne(text);
+      assert.equal(item.unparsed, false, text);
+      assert.deepEqual(item.unknownWords, [], text);
+    });
+    const notice = parseOne('‼️ОТКЛЮЧЕНИЕ ВОДЫ. В связи с порывом на водопроводе в с.Сачковичи приостановлена подача воды.');
+    assert.equal(notice.infoNotice, true);
+    assert.equal(notice.unparsed, false);
+  });
+
+  it('не помечает обычные угрозы с известными пунктами', () => {
+    [
+      'ФПВ в Сачковичах',
+      'Внимание!!!! ФПВ направление Новый Ропск-Сачковичи!!! Быть предельно внимательными!!!!',
+      'Внимание!!!! Проезд Чернооково-Брахлов закрыт!!!!! Возможно ждун!!!!',
+      'Н. Ропск и Крапивна в данный момент фиксаций нет, но имеется активность фпв на волокне, ограничить передвижение в этих направлениях'
+    ].forEach((text) => {
+      const item = parseOne(text);
+      assert.equal(item.unparsed, false, text + ' -> ' + (item.unknownWords || []).join(','));
+    });
+  });
+
+  it('помечает угрозу без известного места и неизвестные топонимы', () => {
+    const unknownDir = parseOne('ФПВ в сторону Неизвестново');
+    assert.equal(unknownDir.unparsed, true);
+    assert.equal(unknownDir.unknownWords.includes('неизвестново'), true);
+
+    const fallbackInfo = parseOne('внимание дрон направление Неизвестново');
+    assert.equal(fallbackInfo.kind, 'info');
+    assert.equal(fallbackInfo.unparsed, true);
+    assert.equal(fallbackInfo.unknownWords.includes('неизвестново'), true);
+
+    const uav = parseOne('БПЛА над деревней Малиновкой');
+    assert.equal(uav.kind, 'uav');
+    assert.equal(uav.unparsed, true);
+    assert.equal(uav.unknownWords.includes('малиновкой'), true);
+    assert.equal(uav.unknownWords.includes('деревней'), false);
+  });
+});
+
+describe('шарды дорог стоп-колеса', () => {
+  it('собирает все пары из index.json и шардов', () => {
+    assert.ok(loadedStopRoads.index.pairCount >= 1000);
+    assert.equal(Object.keys(loadedStopRoads.pairs).length, loadedStopRoads.index.pairCount);
+    assert.equal(loadedStopRoads.index.shards.includes('churovichi'), true);
+    const shard = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'roads', 'churovichi.json'), 'utf8'));
+    assert.ok(shard.pairs['churovichi|klimovo']);
+    assert.equal(parser.stopRoadShardId('churovichi|klimovo'), 'churovichi');
+  });
+
+  it('по одному шарду восстанавливает точную дорогу Климово–Чуровичи', () => {
+    const key = 'churovichi|klimovo';
+    const shardId = parser.stopRoadShardId(key);
+    const shard = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'roads', shardId + '.json'), 'utf8'));
+    const partial = {};
+    parser.mergeStopRoadPairs(partial, shard.pairs);
+    const db = Object.assign({}, places, { stopRoads: partial });
+    const state = parser.parsePosts([
+      { id: 'hw-shard', text: 'ТРАССА КЛИМОВО -ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!', createdAt: '2027-01-02T10:09:27.117Z' }
+    ], db, { now: '2027-01-02T10:10:00.000Z' });
+    assert.equal(state.activeRoads.length, 1);
+    assert.equal(state.activeRoads[0].roadFallback, false);
+    assert.ok(state.activeRoads[0].roadPath.length >= 15);
+    const needed = parser.collectStopRoadKeys(state);
+    assert.equal(needed.includes(key), true);
+  });
+
+  it('без шарда рисует запасную прямую, а после подгрузки шарда — точный путь', () => {
+    const posts = [
+      { id: 'ep-1', text: 'ФПВ в Климово', createdAt: '2026-12-31T10:00:00.000Z' },
+      { id: 'ep-2', text: 'Великогайский-побожеевка', createdAt: '2026-12-31T10:08:43.019Z' }
+    ];
+    const fallback = parser.parsePosts(posts, places, { now: '2026-12-31T10:09:00.000Z' });
+    const fallbackRoad = (fallback.activeRoads || []).find((zone) => (
+      (zone.roadFrom === 'velikogayskiy' && zone.roadTo === 'pobozheevka')
+      || (zone.roadFrom === 'pobozheevka' && zone.roadTo === 'velikogayskiy')
+    ));
+    assert.ok(fallbackRoad);
+    assert.equal(fallbackRoad.roadFallback, true);
+    assert.equal(fallbackRoad.roadPath.length, 2);
+    const key = parser.stopRoadPairKey('velikogayskiy', 'pobozheevka');
+    const shardId = parser.stopRoadShardId(key);
+    const shard = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'roads', shardId + '.json'), 'utf8'));
+    assert.ok(shard.pairs[key]);
+    const db = Object.assign({}, places, { stopRoads: {} });
+    parser.mergeStopRoadPairs(db.stopRoads, shard.pairs);
+    const exact = parser.parsePosts(posts, db, { now: '2026-12-31T10:09:00.000Z' });
+    const exactRoad = (exact.activeRoads || []).find((zone) => (
+      (zone.roadFrom === 'velikogayskiy' && zone.roadTo === 'pobozheevka')
+      || (zone.roadFrom === 'pobozheevka' && zone.roadTo === 'velikogayskiy')
+    ));
+    assert.ok(exactRoad);
+    assert.equal(exactRoad.roadFallback, false);
+    assert.ok(exactRoad.roadPath.length > 2);
   });
 });
