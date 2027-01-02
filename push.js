@@ -146,7 +146,10 @@
 
   async function currentSubscription() {
     if (!('serviceWorker' in navigator)) return null;
-    const reg = await navigator.serviceWorker.getRegistration('./sw.js') || await navigator.serviceWorker.ready;
+    const reg = await navigator.serviceWorker.getRegistration() || await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('sw timeout')), 4000))
+    ]);
     if (!reg || !reg.pushManager) return null;
     return reg.pushManager.getSubscription();
   }
@@ -256,12 +259,17 @@
     const soundBtn = $('soundBtn');
     if (soundToggle && soundBtn) soundToggle.checked = soundBtn.dataset.sound !== 'off';
     const prefs = readPrefs();
+    const support = supportState();
     if (prefs.mode === 'off') setStatus('Уведомления на телефон выключены.', '');
+    else if (!support.ok) setStatus('', '');
     else setStatus('Проверяю подписку…', '');
     hooks.openModal('alertsModal');
-    if (prefs.mode !== 'off' && supportState().ok) {
+    if (prefs.mode !== 'off' && support.ok) {
       try {
-        const sub = await currentSubscription();
+        const sub = await Promise.race([
+          currentSubscription(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
+        ]);
         setStatus(sub ? 'Уведомления на телефон включены.' : 'Подписка не найдена, включите режим ещё раз.', sub ? 'ok' : 'err');
       } catch (e) {
         setStatus('Не удалось проверить подписку.', 'err');
