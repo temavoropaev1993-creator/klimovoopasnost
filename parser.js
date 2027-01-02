@@ -661,8 +661,23 @@
     return false;
   }
 
+  // «Фиксаций нет» / «отбой» снимают тревогу только без оговорок.
+  // Если следом остаются активность ФПВ, «на волокне», стоп или ограничение
+  // передвижения, это действующее предупреждение, а не местный отбой.
+  function hasContinuingThreatCue(textNorm) {
+    const hay = String(textNorm || '');
+    if (!hay) return false;
+    if (isStopWheels(hay) || isRestrictMovement(hay) || isZhdun(hay)) return true;
+    if (/уйти с улиц/.test(hay)) return true;
+    if (/активност/.test(hay)) return true;
+    if (/на волокн/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])(?:идет|летит|кружит|движется)(?:$|[^а-я0-9])/.test(hay)) return true;
+    return false;
+  }
+
   function isFullAllClear(textNorm, db) {
     if (isMissileText(textNorm)) return false;
+    if (hasContinuingThreatCue(textNorm)) return false;
     if (hasOtboy(textNorm)) return true;
     if (hasCalmWord(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
     if (hasNoFixationPhrase(textNorm) && !hasNamedTarget(textNorm, db) && !hasUnknownPlaceLike(textNorm, db)) return true;
@@ -682,6 +697,7 @@
   function isLocalAllClear(textNorm, db) {
     if (isMissileText(textNorm)) return false;
     if (hasOtboy(textNorm)) return false;
+    if (hasContinuingThreatCue(textNorm)) return false;
     if (hasCalmWord(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
     if (hasNoFixationPhrase(textNorm) && (hasNamedTarget(textNorm, db) || hasUnknownPlaceLike(textNorm, db))) return true;
     return false;
@@ -813,6 +829,93 @@
     return list.slice(0, 2);
   }
 
+  function locHasRoadZone(loc) {
+    return !!(loc && (loc.zones || []).some((zone) => zone && zone.roadPath && zone.roadPath.length >= 2));
+  }
+
+  function hasCorridorCue(original, textNorm) {
+    const hay = String(textNorm || '');
+    const raw = String(original || '');
+    if (hasRoadWords(hay) || hasHyphenatedRoadName(raw)) return true;
+    if (/(?:^|[^а-я0-9])(?:направлени|в\s+сторону|со\s+сторон)/.test(hay)) return true;
+    if (/(?:^|[^а-я0-9])от\s+[а-я0-9]/.test(hay)) return true;
+    if (/→|->|=>|⇒/.test(raw)) return true;
+    return false;
+  }
+
+  function corridorRoadLevel(textNorm) {
+    const hay = String(textNorm || '');
+    if (isPossible(hay)) return 'medium';
+    if (isStopWheels(hay) && !isConfirmedFpv(hay)) return 'medium';
+    return 'high';
+  }
+
+  function corridorEndpoints(loc, text, db) {
+    const flight = loc && loc.flight;
+    if (flight && flight.pair && flight.origin && flight.dest) return [flight.origin, flight.dest];
+    const settlements = settlementMatches((loc && loc.matched) || matchPlaces(text, db));
+    if (settlements.length < 2) return null;
+    const ordered = settlementsInWrittenOrder(text, settlements, db);
+    return ordered.length >= 2 ? [ordered[0], ordered[1]] : null;
+  }
+
+  function appendRoadZone(loc, road, level) {
+    if (!loc || !road) return loc;
+    loc.road = road;
+    loc.zones = (loc.zones || []).concat([zoneFromStopRoad(road, level)]);
+    return loc;
+  }
+
+  function attachCorridorRoad(loc, text, db, kind) {
+    if (!loc || (kind !== 'fpv' && kind !== 'uav')) return loc;
+    if (locHasRoadZone(loc)) return loc;
+    const original = String(text || '');
+    const hay = normalizeText(original);
+    if (isZhdun(hay)) return loc;
+    const flight = (loc.flight && (loc.flight.origin || loc.flight.dest)) ? loc.flight : directedFlight(original, db);
+    if (flight && flight.pair) loc.flight = flight;
+    const ends = corridorEndpoints(loc, original, db);
+    if (!ends) return loc;
+    if (!(flight && flight.pair) && !hasCorridorCue(original, hay)) return loc;
+    return appendRoadZone(loc, resolveStopRoad(ends[0], ends[1], db), corridorRoadLevel(hay));
+  }
+
+  function previousActiveSettlementId(active, excludeId) {
+    const skip = String(excludeId || '');
+    for (let i = (active || []).length - 1; i >= 0; i -= 1) {
+      const zone = active[i];
+      if (!zone || (zone.kind !== 'fpv' && zone.kind !== 'uav')) continue;
+      if (zone.roadPath && zone.roadPath.length >= 2) continue;
+      if (!zone.placeId || String(zone.placeId) === skip) continue;
+      if (String(zone.placeId).indexOf(',') >= 0) continue;
+      return String(zone.placeId);
+    }
+    return '';
+  }
+
+  function attachFollowupCorridorRoad(loc, text, db, kind, active) {
+    if (!loc || (kind !== 'fpv' && kind !== 'uav')) return loc;
+    if (locHasRoadZone(loc)) return loc;
+    const original = String(text || '');
+    const hay = normalizeText(original);
+    if (isZhdun(hay)) return loc;
+    // Одиночное «в направлении Сачковичи» не склеиваем с прошлым пунктом.
+    // Дорогу к предыдущей угрозе добавляем только если названы дорога/трасса
+    // или движение «от» другого пункта, как в паре «По дороге от ропска».
+    if (!hasRoadWords(hay) && !/(?:^|[^а-я0-9])от\s+[а-я0-9]/.test(hay)) return loc;
+    const settlements = settlementMatches(loc.matched || matchPlaces(original, db));
+    if (settlements.length !== 1) return loc;
+    const current = settlements[0];
+    const prevId = previousActiveSettlementId(active, current.id);
+    const prev = placeRecord(prevId, db);
+    if (!prev || prev.id === current.id) return loc;
+    const flight = loc.flight || {};
+    if (flight.origin && !flight.dest) {
+      loc.flight = { origin: flight.origin, dest: current.id === flight.origin.id ? prev : current, originOnly: false, destOnly: false, pair: true };
+    }
+    return appendRoadZone(loc, resolveStopRoad(prev, current, db), corridorRoadLevel(hay));
+  }
+
   function namedMapTargets(matched) {
     const out = [];
     const seen = new Set();
@@ -875,7 +978,7 @@
   function threatTypeOf(textNorm, post, db) {
     if (isForwardedRegional(post, textNorm)) return 'info';
     if (isCorrection(textNorm)) return 'correction';
-    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !isMissileText(textNorm))) return 'all_clear';
+    if (isFullAllClear(textNorm, db) || (hasOtboy(textNorm) && !isMissileText(textNorm) && !hasContinuingThreatCue(textNorm))) return 'all_clear';
     if (isLocalAllClear(textNorm, db)) return 'all_clear_local';
     if (isFpvRedClear(textNorm)) return 'all_clear_local';
     if (isStrikeClear(textNorm)) return 'strike';
@@ -1991,6 +2094,15 @@
       if (kind === 'all_clear') lastDestOnlyFlight = null;
       else if ((kind === 'fpv' || kind === 'uav') && loc.flight && loc.flight.destOnly) lastDestOnlyFlight = loc.flight;
       else if (kind !== 'info') lastDestOnlyFlight = null;
+
+      if (!dashClear && !infoNotice && (kind === 'fpv' || kind === 'uav')) {
+        attachCorridorRoad(loc, text, db, kind);
+        attachFollowupCorridorRoad(loc, text, db, kind, active);
+        if (loc.zones && loc.zones.length) {
+          item.zones = loc.zones;
+          item.highlight = loc.highlight;
+        }
+      }
 
       if (replyHandled) {
         lastCorrectionTarget = null;
