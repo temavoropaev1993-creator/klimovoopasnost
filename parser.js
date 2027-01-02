@@ -277,6 +277,7 @@
     const settlements = settlementMatches(matched);
     const originHit = firstSettlementAfter(hay, /(?:со\s+сторон[а-я]*|со\s+стор)\s+/, settlements)
       || firstSettlementAfter(hay, /(?:^|[^а-я0-9])от\s+/, settlements)
+      || firstSettlementAfter(hay, /(?:^|[^а-я0-9])из\s+/, settlements)
       || firstSettlementAfter(hay, /(?:^|[^а-я0-9])с\s+/, settlements);
     let origin = originHit ? originHit.place : null;
     const destHit = firstSettlementAfter(hay, /(?:в\s+сторону|в\s+направлени[а-я]*|направлени[а-я]*)\s+/, settlements);
@@ -396,23 +397,23 @@
     if (!fromPlace || !toPlace || fromPlace.id === toPlace.id) return null;
     const data = placesDb(db);
     const known = findRoadByPair(fromPlace.id, toPlace.id, data);
-    if (known && Array.isArray(known.path) && known.path.length >= 2) {
+    const key = stopRoadPairKey(fromPlace.id, toPlace.id);
+    const stored = decodeStopRoadPath(data.stopRoads && data.stopRoads[key]);
+    if (stored) {
       return {
-        id: known.id,
-        name: known.name || (fromPlace.name + ' — ' + toPlace.name),
-        path: known.path,
+        id: (known && known.id) || ('stop-' + key.replace('|', '-')),
+        name: (known && known.name) || (fromPlace.name + ' — ' + toPlace.name),
+        path: stored,
         from: fromPlace.id,
         to: toPlace.id,
         fallback: false
       };
     }
-    const key = stopRoadPairKey(fromPlace.id, toPlace.id);
-    const stored = decodeStopRoadPath(data.stopRoads && data.stopRoads[key]);
-    if (stored) {
+    if (known && Array.isArray(known.path) && known.path.length >= 2) {
       return {
-        id: 'stop-' + key.replace('|', '-'),
-        name: fromPlace.name + ' — ' + toPlace.name,
-        path: stored,
+        id: known.id,
+        name: known.name || (fromPlace.name + ' — ' + toPlace.name),
+        path: known.path,
         from: fromPlace.id,
         to: toPlace.id,
         fallback: false
@@ -760,6 +761,58 @@
     return hasRoadWords(textNorm) || hasHyphenatedRoadName(original);
   }
 
+  function isNamedHighwayPairAlert(textNorm, settlements, kind, zhdun) {
+    return (kind === 'fpv' || kind === 'uav')
+      && !zhdun
+      && hasRoadWords(textNorm)
+      && (settlements || []).length >= 2;
+  }
+
+  function highwayAlertTitle(original, textNorm, settlements, db) {
+    const ordered = settlementsInWrittenOrder(original, settlements, db);
+    const pair = corridorTitle(ordered.slice(0, 2));
+    if (!pair) return '';
+    if (/дорог/.test(String(textNorm || '')) && !/трасс/.test(String(textNorm || ''))) {
+      return 'Дорога ' + pair;
+    }
+    return 'Трасса ' + pair;
+  }
+
+  function resolveNamedHighwayRoad(original, settlements, db, foundRoad) {
+    const data = placesDb(db);
+    if (foundRoad && foundRoad.from && foundRoad.to) {
+      const fromPlace = (data.places || []).find((place) => place.id === foundRoad.from);
+      const toPlace = (data.places || []).find((place) => place.id === foundRoad.to);
+      const resolved = resolveStopRoad(fromPlace, toPlace, data);
+      if (resolved) return resolved;
+    }
+    const ordered = settlementsInWrittenOrder(original, settlements, db);
+    if (ordered.length >= 2) return resolveStopRoad(ordered[0], ordered[1], db);
+    if (foundRoad && Array.isArray(foundRoad.path) && foundRoad.path.length >= 2) {
+      return {
+        id: foundRoad.id,
+        name: foundRoad.name,
+        path: foundRoad.path,
+        from: foundRoad.from,
+        to: foundRoad.to,
+        fallback: false
+      };
+    }
+    return null;
+  }
+
+  function highwayEndpointPlaces(settlements, road) {
+    const list = settlements || [];
+    if (!road) return list.slice(0, 2);
+    const fromPlace = list.find((place) => place.id === road.from) || null;
+    const toPlace = list.find((place) => place.id === road.to && (!fromPlace || place.id !== fromPlace.id)) || null;
+    const out = [];
+    if (fromPlace) out.push(fromPlace);
+    if (toPlace) out.push(toPlace);
+    if (out.length >= 2) return out;
+    return list.slice(0, 2);
+  }
+
   function namedMapTargets(matched) {
     const out = [];
     const seen = new Set();
@@ -1003,8 +1056,9 @@
     const towardOne = settlements.length === 1 && /(в сторону|направлени)/.test(hay);
     const pairRoad = (twoSettlements || explicitRoad) ? road : null;
     const flight = directedFlight(original, db);
-    const directedPairZones = (kind === 'fpv' || kind === 'uav') && flight.pair && !zhdun && !stopWheels && !possible && !landmarks[0];
-    const multiSettlementFpv = (kind === 'fpv' || kind === 'uav') && confirmedFpv && settlements.length >= 2 && !flight.pair && !zhdun && !stopWheels && !possible && !landmarks[0];
+    const namedHighway = isNamedHighwayPairAlert(hay, settlements, kind, zhdun);
+    const directedPairZones = (kind === 'fpv' || kind === 'uav') && flight.pair && !zhdun && !stopWheels && !possible && !landmarks[0] && !namedHighway;
+    const multiSettlementFpv = (kind === 'fpv' || kind === 'uav') && confirmedFpv && settlements.length >= 2 && !flight.pair && !zhdun && !stopWheels && !possible && !landmarks[0] && !namedHighway;
 
     let highlight = 'threat_circle';
     let place = landmarks[0] || settlements[0] || null;
@@ -1025,7 +1079,21 @@
       }) || settlements[0] || null;
     }
 
-    if (directedPairZones) {
+    if (namedHighway) {
+      const highway = resolveNamedHighwayRoad(original, settlements, db, pairRoad || road);
+      const endpoints = highwayEndpointPlaces(settlements, highway);
+      const roadLevel = confirmedFpv ? 'high' : 'medium';
+      highlight = 'threat_circle';
+      usedRoad = highway;
+      zones = endpoints.map((item) => zoneFromPlace(
+        item,
+        'threat_circle',
+        settlementRadius(item),
+        'medium'
+      ));
+      if (highway) zones.push(zoneFromStopRoad(highway, roadLevel));
+      place = endpoints[0] || settlements[0] || place;
+    } else if (directedPairZones) {
       highlight = 'threat_circle';
       usedRoad = null;
       zones = [
@@ -1867,6 +1935,14 @@
         item.place = corridorTitle(namedSettlements);
         item.displayTitle = item.place;
         item.titlePlaces = uniqueShortNames(namedSettlements.map((place) => place.name));
+      }
+      if (!dashClear && (kind === 'fpv' || kind === 'uav') && hasRoadWords(textNorm) && namedSettlements.length >= 2 && !isZhdun(textNorm)) {
+        const highwayTitle = highwayAlertTitle(text, textNorm, namedSettlements, db);
+        if (highwayTitle) {
+          item.place = highwayTitle;
+          item.displayTitle = highwayTitle;
+          item.titlePlaces = uniqueShortNames(namedSettlements.map((place) => place.name));
+        }
       }
 
       if (isMissileClearText(textNorm)) {

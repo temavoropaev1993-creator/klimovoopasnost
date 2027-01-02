@@ -722,7 +722,7 @@
         <h3>🟡 Средняя опасность (стоп / возможно)</h3>
         <ul>
           <li>Сплошной жёлтый круг или жёлтый участок дороги — ФПВ возможно рядом либо действует «СТОП КОЛЁСА» / «СТОП ДВИЖЕНИЕ».</li>
-          <li>Красный круг — подтверждённый ФПВ или БПЛА без слова «возможно».</li>
+          <li>Красный круг или красный участок трассы — подтверждённый ФПВ или БПЛА без слова «возможно».</li>
           <li>В живой ленте зоны ФПВ, дартс, БПЛА, «стоп» и «возможно» снимаются через 60 минут, если не пришёл отбой. Новое сообщение о том же месте запускает отсчёт заново.</li>
           <li>Предупредите близких, заберите детей с улицы, будьте готовы быстро уйти в укрытие.</li>
         </ul>
@@ -1834,7 +1834,7 @@
           strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
         });
         line = new ymaps.Polyline(path, { balloonContent: balloon }, {
-          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
+          strokeColor: a.level === 'high' ? colors.high.stroke : '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
         });
         map.geoObjects.add(lineOutline);
         map.geoObjects.add(line);
@@ -2322,7 +2322,7 @@
           strokeColor: isLightTheme() ? '#3d2e00' : '#1a1400', strokeWidth: 10, strokeOpacity: 0.9, zIndex: 630
         });
         line = new ymaps.Polyline(path, { balloonContent: balloon }, {
-          strokeColor: '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
+          strokeColor: a.level === 'high' ? colors.high.stroke : '#f0c400', strokeWidth: 6, strokeOpacity: 1, strokeStyle: a.roadFallback ? 'dash' : 'solid', zIndex: 640
         });
         map.geoObjects.add(lineOutline);
         map.geoObjects.add(line);

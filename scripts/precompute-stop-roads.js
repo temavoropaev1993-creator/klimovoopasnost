@@ -8,6 +8,7 @@ const ROOT = path.join(__dirname, '..');
 const PLACES_PATH = path.join(ROOT, 'data', 'klimovo-places.json');
 const OUT_PATH = path.join(ROOT, 'data', 'klimovo-stop-roads.json');
 const MAX_KM = 20;
+const KLIMOVO_MAX_KM = 40;
 const SIMPLIFY_M = 20;
 const CONCURRENCY = 4;
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
@@ -140,8 +141,11 @@ async function main() {
     for (let j = i + 1; j < settlements.length; j += 1) {
       const a = settlements[i];
       const b = settlements[j];
-      if (haversineM([a.lat, a.lon], [b.lat, b.lon]) > MAX_KM * 1000) continue;
-      if (hasRoad(db.roads, a.id, b.id)) continue;
+      const klimovoPair = a.id === 'klimovo' || b.id === 'klimovo';
+      const limitKm = klimovoPair ? KLIMOVO_MAX_KM : MAX_KM;
+      if (haversineM([a.lat, a.lon], [b.lat, b.lon]) > limitKm * 1000) continue;
+      // Known dictionary roads can be coarse; Klimovo pairs still keep a real OSRM path.
+      if (!klimovoPair && hasRoad(db.roads, a.id, b.id)) continue;
       const key = pairKey(a.id, b.id);
       if ((Array.isArray(pairs[key]) && pairs[key].length >= 2) || (typeof pairs[key] === 'string' && pairs[key])) continue;
       todo.push({ key, a, b });
@@ -172,6 +176,7 @@ async function main() {
           source: 'osrm',
           simplifyM: SIMPLIFY_M,
           maxKm: MAX_KM,
+          klimovoMaxKm: KLIMOVO_MAX_KM,
           encoding: 'polyline5',
           pairs
         };
@@ -188,6 +193,7 @@ async function main() {
     source: 'osrm',
     simplifyM: SIMPLIFY_M,
     maxKm: MAX_KM,
+    klimovoMaxKm: KLIMOVO_MAX_KM,
     encoding: 'polyline5',
     pairs
   };

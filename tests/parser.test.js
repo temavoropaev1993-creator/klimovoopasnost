@@ -489,15 +489,19 @@ describe('new places, abbreviations and display rules', () => {
     assert.equal(underscored.active[0].level, 'medium');
 
     const highway = parseOne('трасса Климово – Новозыбков СТОП КОЛЕСА');
-    assert.equal(highway.active[0].kind, 'fpv');
-    assert.equal(highway.active[0].highlight, 'fpv_road');
-    assert.equal(highway.active[0].level, 'medium');
-    assert.equal(highway.active[0].roadId, 'klimovo-novozybkov');
+    assert.equal(highway.feedItems[0].kind, 'fpv');
+    assert.equal(highway.activeRoads.length, 1);
+    assert.equal(highway.activeRoads[0].highlight, 'fpv_road');
+    assert.equal(highway.activeRoads[0].level, 'medium');
+    assert.equal(highway.activeRoads[0].roadId, 'klimovo-novozybkov');
+    assert.deepEqual(highway.activeZones.map((z) => z.placeId).sort(), ['klimovo', 'novozybkov']);
+    assert.equal(highway.activeZones.every((z) => z.level === 'medium' && z.highlight === 'threat_circle'), true);
 
     const road = parseOne('дорога Климово Сачковичи СТОП КОЛЕСА');
-    assert.equal(road.active[0].roadId, 'klimovo-sachkovichi');
-    assert.equal(road.active[0].highlight, 'fpv_road');
-    assert.equal(road.active[0].level, 'medium');
+    assert.equal(road.activeRoads[0].roadId, 'klimovo-sachkovichi');
+    assert.equal(road.activeRoads[0].highlight, 'fpv_road');
+    assert.equal(road.activeRoads[0].level, 'medium');
+    assert.deepEqual(road.activeZones.map((z) => z.placeId).sort(), ['klimovo', 'sachkovichi']);
   });
 
   it('draws a dashed yellow ambush circle when a zhdun sits in a settlement', () => {
@@ -1954,12 +1958,15 @@ describe('stop-wheels between settlements draws circles and a road stretch', () 
     assert.equal(state.activeRoads.every((z) => z.level === 'medium' && z.roadPath.length >= 2), true);
   });
 
-  it('keeps an explicit трасса/дорога message as the stretch only', () => {
+  it('draws yellow settlement circles and the stretch for an explicit трасса/дорога message', () => {
     const highway = parseOne('трасса Климово – Новозыбков СТОП КОЛЕСА');
-    assert.equal(highway.active.length, 1);
-    assert.equal(highway.active[0].highlight, 'fpv_road');
-    assert.equal(highway.activeZones.length, 0);
+    assert.equal(highway.activeZones.length, 2);
+    assert.deepEqual(highway.activeZones.map((z) => z.placeId).sort(), ['klimovo', 'novozybkov']);
+    assert.equal(highway.activeZones.every((z) => z.level === 'medium' && z.highlight === 'threat_circle'), true);
     assert.equal(highway.activeRoads.length, 1);
+    assert.equal(highway.activeRoads[0].highlight, 'fpv_road');
+    assert.equal(highway.activeRoads[0].level, 'medium');
+    assert.equal(highway.feedItems[0].place, 'Трасса Климово — Новозыбков');
   });
 
   it('falls back to a straight line when no stored road connects the pair', () => {
@@ -2570,5 +2577,119 @@ describe('31 Dec episode, Mamay road and restrict-movement phrases', () => {
       { id: 'kh-out', text: 'на Хохловку направление', createdAt: '2026-12-31T10:20:00.000Z' }
     ], places, { now: '2026-12-31T10:21:00.000Z' });
     assert.equal(other.feedItems[0].kind, 'info');
+  });
+});
+
+describe('трасса между пунктами остаётся дорожной тревогой даже с ФПВ', () => {
+  const LIVE_POST = 'ТРАССА КЛИМОВО -ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!';
+  const stopRoads = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'klimovo-stop-roads.json'), 'utf8'));
+  const placesWithStopRoads = Object.assign({}, places, { stopRoads: stopRoads.pairs || {} });
+
+  function parseHighway(text, extra) {
+    return parser.parsePosts([{
+      id: extra && extra.id ? extra.id : 'hw1',
+      text,
+      createdAt: extra && extra.createdAt ? extra.createdAt : '2027-01-02T10:09:27.117Z'
+    }], extra && extra.db ? extra.db : placesWithStopRoads, {
+      now: extra && extra.now ? extra.now : '2027-01-02T10:10:00.000Z'
+    });
+  }
+
+  function assertHighwayAlert(state, roadLevel, text) {
+    assert.equal(state.feedItems[0].kind, 'fpv', text);
+    assert.equal(state.feedItems[0].place, 'Трасса Климово — Чуровичи', text);
+    assert.equal(state.feedItems[0].displayTitle, 'Трасса Климово — Чуровичи', text);
+    assert.deepEqual(state.activeZones.map((z) => z.placeId).sort(), ['churovichi', 'klimovo'], text);
+    assert.equal(state.activeZones.every((z) => z.level === 'medium' && z.highlight === 'threat_circle' && !z.roadPath), true, text);
+    assert.equal(state.activeRoads.length, 1, text);
+    assert.equal(state.activeRoads[0].highlight, 'fpv_road', text);
+    assert.equal(state.activeRoads[0].level, roadLevel, text);
+    assert.equal(state.activeRoads[0].roadFallback, false, text);
+    assert.ok(state.activeRoads[0].roadPath.length >= 2, text);
+    assert.equal(state.active.every((z) => z.ttlMs === parser.LIVE_FPV_TTL_MS), true, text);
+  }
+
+  it('stores the Klimovo–Churovichi OSRM pair in the stop-roads file', () => {
+    const encoded = stopRoads.pairs['churovichi|klimovo'] || stopRoads.pairs['klimovo|churovichi'];
+    assert.ok(encoded);
+    const road = places.roads.find((item) => item.id === 'klimovo-churovichi');
+    assert.ok(road && road.path.length >= 2);
+    assert.equal(stopRoads.klimovoMaxKm, 40);
+  });
+
+  it('draws Klimovo–Churovichi on the stored OSRM road, not a fallback line', () => {
+    const state = parseHighway(LIVE_POST);
+    const road = state.activeRoads[0];
+    const known = places.roads.find((item) => item.id === 'klimovo-churovichi');
+    assert.equal(road.roadFallback, false);
+    assert.equal(road.roadId, 'klimovo-churovichi');
+    assert.ok(road.roadPath.length > known.path.length);
+    assert.ok(road.roadPath.length >= 15);
+    const start = road.roadPath[0];
+    const end = road.roadPath[road.roadPath.length - 1];
+    assert.ok(Math.abs(start[0] - 52.379) < 0.02);
+    assert.ok(Math.abs(end[0] - 52.172) < 0.02);
+  });
+
+  it('treats the 2 Jan live трасса post as a red road with yellow circles, not a direction', () => {
+    const state = parseHighway(LIVE_POST);
+    assertHighwayAlert(state, 'high', LIVE_POST);
+    assert.equal(state.activeZones.some((z) => z.placeId === 'churovichi' && z.level === 'high'), false);
+    assert.equal(state.activeZones.some((z) => z.placeId === 'klimovo' && z.level === 'high'), false);
+  });
+
+  it('keeps hyphen and spacing variants of the трасса pair as a road alert', () => {
+    [
+      'ТРАССА КЛИМОВО-ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!',
+      'ТРАССА КЛИМОВО -ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!',
+      'ТРАССА КЛИМОВО- ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!',
+      'ТРАССА КЛИМОВО - ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!',
+      'ТРАССА КЛИМОВО — ЧУРОВИЧИ СТОП КОЛЕСА ФПВ НА ВОЛОКНЕ!!!!!',
+      'Трасса Климово Чуровичи стоп колеса ФПВ на волокне'
+    ].forEach((text) => {
+      assertHighwayAlert(parseHighway(text), 'high', text);
+    });
+  });
+
+  it('paints the трасса red for confirmed FPV and yellow for stop-only or возможно', () => {
+    assertHighwayAlert(parseHighway('ТРАССА КЛИМОВО -ЧУРОВИЧИ ФПВ НА ВОЛОКНЕ'), 'high', 'confirmed');
+    assertHighwayAlert(parseHighway('ТРАССА КЛИМОВО-ЧУРОВИЧИ СТОП КОЛЕСА'), 'medium', 'stop');
+    assertHighwayAlert(parseHighway('Трасса Климово Чуровичи стоп колеса'), 'medium', 'stop-spaced');
+    assertHighwayAlert(parseHighway('ТРАССА КЛИМОВО -ЧУРОВИЧИ возможно ФПВ'), 'medium', 'possible');
+    assertHighwayAlert(parseHighway('ТРАССА КЛИМОВО -ЧУРОВИЧИ СТОП КОЛЕСА возможно ФПВ'), 'medium', 'stop-possible');
+  });
+
+  it('keeps direction behaviour when the post has no трасса/дорога words', () => {
+    [
+      'ФПВ от Климово в сторону Чуровичи',
+      'ФПВ от Климово в направлении Чуровичей',
+      'из Климово на Чуровичи ФПВ'
+    ].forEach((text) => {
+      const state = parseHighway(text);
+      assert.equal(state.feedItems[0].kind, 'fpv', text);
+      assert.equal(state.activeRoads.length, 0, text);
+      assert.equal(state.activeZones.length, 2, text);
+      const byId = Object.fromEntries(state.activeZones.map((z) => [z.placeId, z]));
+      assert.equal(byId.klimovo.level, 'high', text);
+      assert.equal(byId.churovichi.level, 'medium', text);
+      assert.equal(state.activeZones.every((z) => z.highlight === 'threat_circle' && !z.roadPath), true, text);
+    });
+  });
+
+  it('clears the трасса alert by TTL and by all-clear', () => {
+    const posts = [{ id: 'hw-ttl', text: LIVE_POST, createdAt: '2027-01-02T10:09:27.117Z' }];
+    const live = parser.parsePosts(posts, placesWithStopRoads, { now: '2027-01-02T11:09:00.000Z' });
+    assert.equal(live.activeRoads.length, 1);
+    assert.equal(live.activeZones.length, 2);
+
+    const expired = parser.parsePosts(posts, placesWithStopRoads, { now: '2027-01-02T11:09:27.117Z' });
+    assert.equal(expired.active.length, 0);
+    assert.equal(expired.feedItems[0].ttlChip, 'истекло');
+
+    const cleared = parser.parsePosts(posts.concat([
+      { id: 'hw-clear', text: 'Отбой!', createdAt: '2027-01-02T10:20:00.000Z' }
+    ]), placesWithStopRoads, { now: '2027-01-02T10:20:00.000Z' });
+    assert.equal(cleared.allClear, true);
+    assert.equal(cleared.active.length, 0);
   });
 });
